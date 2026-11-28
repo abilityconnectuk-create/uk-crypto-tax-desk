@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Loss ledgers</h1>
+            <p class="lede">
+                Negligible-value claims, capital losses and miscellaneous income losses.
+                None of these figures is confirmed for filing.
+            </p>
+            <p class="banner">{{ view.negligible.banner }}</p>
+        </div>
+    </div>
+    <p><a href="/reports?tax_year={{ view.year }}">Back to tax reports</a></p>
+    <h2>Negligible-value claims</h2>
+    <p>{{ view.negligible.note }}</p>
+    <p>Accountant flag: {{ view.negligible.accountant }}. Unconfirmed.</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Asset</th>
+                <th>Claim date</th>
+                <th>Pool quantity</th>
+                <th>Pool cost</th>
+                <th>Loss</th>
+                <th>Whole pool</th>
+                <th>Accountant</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in view.negligible.rows %}
+                <tr>
+                    <td>{{ row.asset }}</td>
+                    <td>{{ row.claim_date }}</td>
+                    <td>{{ row.pool_quantity }}</td>
+                    <td>{{ row.pool_cost }}</td>
+                    <td>{{ row.loss }}</td>
+                    <td>{{ row.whole_pool }}</td>
+                    <td>{{ row.accountant }}. {{ row.label }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="7">No negligible-value claim in this year.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <form method="post" action="/reports/ledgers/negligible" class="filters">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="tax_year" value="{{ view.year }}">
+        <label>
+            Asset
+            <input name="asset">
+        </label>
+        <label>
+            Claim date
+            <input name="claim_date" placeholder="YYYY-MM-DD">
+        </label>
+        <label>
+            Value
+            <input name="value">
+        </label>
+        <label>
+            Pool cost
+            <input name="pool_cost">
+        </label>
+        <label>
+            Pool quantity
+            <input name="pool_quantity">
+        </label>
+        <label>
+            Claim quantity
+            <input name="claim_quantity" placeholder="Whole pool">
+        </label>
+        <button type="submit" class="btn primary">Record claim</button>
+    </form>
+    <h2>Capital loss ledger</h2>
+    <p>{{ view.capital.note }}</p>
+    <p class="banner">{{ view.capital.banner }}</p>
+    {% for row in view.capital.rows %}
+        <section class="card pad">
+            <h3>{{ row.year }}</h3>
+            <p>Gains {{ row.gains }}. Losses used this year {{ row.used_current }}.</p>
+            <p>Brought forward {{ row.brought }}. Brought forward used {{ row.brought_used }}.</p>
+            <p>Carried forward {{ row.carried }}. Allowance {{ row.allowance_label or row.allowance }}.</p>
+            <p>Claim {{ row.claim_status }}. Four-year deadline {{ row.deadline }}.</p>
+            {% if row.warning == "past" %}
+                <p class="warn">The four-year claim deadline has passed.</p>
+            {% elif row.warning == "near" %}
+                <p class="warn">The four-year claim deadline is within 90 days.</p>
+            {% endif %}
+            {% for person in row.connected %}
+                <p>
+                    Connected person {{ person.person }}: loss {{ person.loss }},
+                    used {{ person.used }}, carried {{ person.carried }}.
+                    Not in the general pool.
+                </p>
+            {% endfor %}
+        </section>
+    {% else %}
+        <p>No capital loss year yet.</p>
+    {% endfor %}
+    <p><a href="/losses">Opening losses and claim status</a></p>
+    <h2>Miscellaneous income losses</h2>
+    <p>{{ view.miscellaneous.note }}</p>
+    <p class="banner">{{ view.miscellaneous.accountant }}. {{ view.miscellaneous.banner }}</p>
+    {% for year in view.miscellaneous.rows %}
+        <section class="card pad">
+            <h3>{{ year.year }}</h3>
+            <p>
+                Gross receipts {{ year.allowance.gross_receipts }}.
+                Allowance {{ year.allowance.allowance }} ({{ view.miscellaneous.allowance_source }}).
+                Within the allowance: {% if year.allowance.within_allowance %}yes{% else %}no{% endif %}.
+                Elected: no.
+                The test uses gross receipts.
+            </p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Bucket</th>
+                        <th>Receipts</th>
+                        <th>Loss</th>
+                        <th>Used</th>
+                        <th>Carried</th>
+                        <th>Capital offset</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for bucket in year.buckets %}
+                        <tr>
+                            <td>{{ bucket.title }}</td>
+                            <td>{{ bucket.receipts }}</td>
+                            <td>{{ bucket.loss }}</td>
+                            <td>{{ bucket.used }}</td>
+                            <td>{{ bucket.carried }}</td>
+                            <td>{{ bucket.capital_offset }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% endfor %}
+{% endblock body %}

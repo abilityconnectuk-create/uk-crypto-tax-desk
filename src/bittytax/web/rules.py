@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import yaml
 
@@ -178,6 +178,17 @@ def _ending_year(slug: str) -> int:
     return int(century + parts[1])
 
 
+def unconfirmed_names(document: Optional[Mapping[str, Any]], file_label: str) -> List[str]:
+    """Names of rules whose entry is unconfirmed, including a file-level flag."""
+    if not isinstance(document, dict):
+        return []
+    names: List[str] = []
+    if document.get("confirmed") is False or document.get("stub") is True:
+        names.append(file_label)
+    _walk_unconfirmed(document, names)
+    return _unique_names(names)
+
+
 def _load_optional(path: Path) -> Optional[Dict[str, Any]]:
     if not path.is_file():
         return None
@@ -190,3 +201,53 @@ def _load_optional(path: Path) -> Optional[Dict[str, Any]]:
     if not isinstance(loaded, dict):
         raise DeskError(f"{path.name} must be a mapping.")
     return loaded
+
+
+_STATUS_LABELS = {"confirmed", "awaiting tax review", "unconfirmed"}
+_SKIP = {"sources", "note", "url", "title", "manual"}
+_TITLES = {"defi": "DeFi", "desk_review": "Desk review", "sa108": "SA108"}
+
+
+def _walk_unconfirmed(node: object, names: List[str]) -> None:
+    if isinstance(node, list):
+        for value in node:
+            _consider_unconfirmed(value, "", names)
+        return
+    if not isinstance(node, dict):
+        return
+    for key, value in node.items():
+        if key in _SKIP:
+            continue
+        _consider_unconfirmed(value, str(key), names)
+
+
+def _consider_unconfirmed(value: object, key: str, names: List[str]) -> None:
+    if isinstance(value, dict) and value.get("confirmed") is False:
+        names.append(_entry_name(value, key))
+    _walk_unconfirmed(value, names)
+
+
+def _entry_name(node: Mapping[str, Any], key: str) -> str:
+    label = str(node.get("label") or "").strip()
+    if label.casefold() in _STATUS_LABELS:
+        label = ""
+    number = str(node.get("box") or "")
+    if number:
+        return f"SA108 box {number} {label}".strip()
+    if label:
+        return label
+    ident = str(node.get("id") or "").strip()
+    if ident:
+        return ident.replace("_", " ")
+    pretty = _TITLES.get(key, key.replace("_", " ")).strip()
+    return pretty or "Unconfirmed rule"
+
+
+def _unique_names(names: Sequence[str]) -> List[str]:
+    seen = set()
+    kept = []
+    for name in names:
+        if name and name not in seen:
+            seen.add(name)
+            kept.append(name)
+    return kept

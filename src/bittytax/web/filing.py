@@ -28,7 +28,7 @@ from .losses import schedule
 from .matching import match_view
 from .missing_cost_report import build_report, in_window
 from .queues import gaps, transfers
-from .rules import load_rules, load_sa108, slug_for
+from .rules import load_rules, load_sa108, slug_for, unconfirmed_names
 from .sa108 import sa108_view
 from .taxyear import tax_year_containing
 from .wallets_desk import balance_warnings
@@ -36,11 +36,8 @@ from .wallets_desk import balance_warnings
 DEFAULT_THRESHOLD = Decimal("1")
 _PENCE = Decimal("0.01")
 _STORE_NOTE = "does not store it"
-_STATUS_LABELS = {"confirmed", "awaiting tax review", "unconfirmed"}
-_SKIP = {"sources", "note", "url", "title", "manual"}
 _MONEY_BOXES = {"13.2": "proceeds", "13.3": "costs", "13.4": "gains", "13.5": "losses"}
 _COUNT_BOXES = {"13.1": "disposals"}
-_TITLES = {"defi": "DeFi", "desk_review": "Desk review", "sa108": "SA108"}
 CATEGORIES: Tuple[Tuple[str, str], ...] = (
     ("missing_cost", "Missing cost"),
     ("transfer", "Transfers"),
@@ -119,7 +116,26 @@ def readiness(
     found.extend(decision_items(negligible_claims(desk.root), _lots(desk), year))
     found.extend(accepted_gap_items(_spec_boxes(sa108), gaps(desk.root), year))
     found.extend(transaction_warning_items(desk, year))
+    found.extend(report_difference_items(desk, year, band))
     return summarise(found, year, band)
+
+
+def report_difference_items(desk: Any, year: int, threshold: Decimal) -> List[Dict[str, str]]:
+    """Koinly report rows that are neither explained nor accepted."""
+    from .koinly_compare import open_differences  # pylint: disable=import-outside-toplevel
+
+    found = []
+    for item in open_differences(desk, year, threshold):
+        found.append(
+            _item(
+                "koinly_difference",
+                str(item.get("name") or "Koinly difference"),
+                str(item.get("detail") or "This difference is not explained."),
+                _href("/reports/compare", year),
+                True,
+            )
+        )
+    return found
 
 
 def missing_items(rows: Sequence[Mapping[str, Any]], year: int) -> List[Dict[str, str]]:
@@ -219,17 +235,6 @@ def review_items(
             )
         )
     return found
-
-
-def unconfirmed_names(document: Optional[Mapping[str, Any]], file_label: str) -> List[str]:
-    """Names of rules whose entry is unconfirmed, including a file-level flag."""
-    if not isinstance(document, dict):
-        return []
-    names: List[str] = []
-    if document.get("confirmed") is False or document.get("stub") is True:
-        names.append(file_label)
-    _walk(document, names)
-    return _unique(names)
 
 
 def unconfirmed_items(
@@ -573,41 +578,6 @@ def _flagged_tags(rules: Optional[Mapping[str, Any]]) -> Dict[str, str]:
     return found
 
 
-def _walk(node: object, names: List[str]) -> None:
-    if isinstance(node, list):
-        for value in node:
-            _consider(value, "", names)
-        return
-    if not isinstance(node, dict):
-        return
-    for key, value in node.items():
-        if key in _SKIP:
-            continue
-        _consider(value, str(key), names)
-
-
-def _consider(value: object, key: str, names: List[str]) -> None:
-    if isinstance(value, dict) and value.get("confirmed") is False:
-        names.append(_entry_name(value, key))
-    _walk(value, names)
-
-
-def _entry_name(node: Mapping[str, Any], key: str) -> str:
-    label = str(node.get("label") or "").strip()
-    if label.casefold() in _STATUS_LABELS:
-        label = ""
-    number = str(node.get("box") or "")
-    if number:
-        return f"SA108 box {number} {label}".strip()
-    if label:
-        return label
-    ident = str(node.get("id") or "").strip()
-    if ident:
-        return ident.replace("_", " ")
-    pretty = _TITLES.get(key, key.replace("_", " ")).strip()
-    return pretty or "Unconfirmed rule"
-
-
 def _decided(claim: Mapping[str, Any]) -> bool:
     status = str(claim.get("status") or "")
     confirmed = claim.get("confirmed")
@@ -725,16 +695,6 @@ def _day(value: str) -> str:
     if len(parts) == 3 and len(parts[2]) == 4:
         return f"{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
     return text
-
-
-def _unique(names: Sequence[str]) -> List[str]:
-    seen = set()
-    kept = []
-    for name in names:
-        if name and name not in seen:
-            seen.add(name)
-            kept.append(name)
-    return kept
 
 
 def _show_money(value: Decimal) -> str:
