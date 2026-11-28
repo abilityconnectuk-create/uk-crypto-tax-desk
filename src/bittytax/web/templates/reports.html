@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Tax reports</h1>
+            <p class="lede">
+                {{ view.period.label }} for a UK individual.
+                Figures come from the BittyTax calculator.
+                Other gains stay out of capital gains.
+                Lost and stolen tokens are not disposals.
+            </p>
+            <p class="banner">{{ view.banner }}</p>
+            {% if view.unconfirmed %}
+                <p>{{ view.unconfirmed }}</p>
+            {% endif %}
+            <p>
+                {% if view.status == "Done" %}
+                    <span class="status ok">Done</span>
+                {% else %}
+                    <span class="status progress">In progress</span>
+                {% endif %}
+                {% if view.period.ongoing %}<span class="status progress">Ongoing</span>{% endif %}
+            </p>
+            {% if view.marked_at %}<p class="fine">Snapshot {{ view.marked_at }}.</p>{% endif %}
+            <form method="get" action="/reports">
+                <label for="tax_year">Tax year</label>
+                <select id="tax_year" name="tax_year">
+                    {% for item in view.years %}
+                        <option value="{{ item.year }}"
+                                {% if item.year == view.period.year and view.period.kind == "tax" %}selected{% endif %}>
+                            {{ item.option }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="ghost">Show</button>
+            </form>
+            <form method="get" action="/reports" class="filters">
+                <input type="hidden" name="period" value="custom">
+                <label>
+                    From
+                    <input name="start"
+                           value="{{ view.period.start if view.period.kind == 'custom' else '' }}">
+                </label>
+                <label>
+                    To
+                    <input name="end"
+                           value="{{ view.period.end if view.period.kind == 'custom' else '' }}">
+                </label>
+                <button type="submit" class="ghost">Custom period</button>
+            </form>
+            <form method="post" action="/reports/done">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="period" value="{{ view.period.kind }}">
+                <input type="hidden" name="tax_year" value="{{ view.period.year }}">
+                <input type="hidden" name="start" value="{{ view.period.start }}">
+                <input type="hidden" name="end" value="{{ view.period.end }}">
+                <button type="submit" class="btn primary">Mark as done</button>
+            </form>
+        </div>
+        <section class="card pad deadline">
+            <span class="muted">Online filing deadline</span>
+            <strong>{{ view.deadline }}</strong>
+        </section>
+    </div>
+    <h2>Ready to file</h2>
+    <p>
+        <span class="status {{ view.checklist.status_class }}">{{ view.checklist.status }}</span>
+    </p>
+    <p>{{ view.checklist.summary }}</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Category</th>
+                <th>Item</th>
+                <th>Page</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in view.checklist["items"] %}
+                <tr>
+                    <td>{{ row.category_label }}</td>
+                    <td>{{ row.name }}. {{ row.detail }}</td>
+                    <td><a href="{{ row.href }}">Open</a></td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="3">No open items.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p><a href="/ready?tax_year={{ view.period.year }}">Open the checklist</a></p>
+    <h2>Figures</h2>
+    <div class="report-tiles">
+        <section class="card pad">
+            <span>Capital gains</span>
+            <strong>{{ view.figures.capital_gains }}</strong>
+        </section>
+        <section class="card pad">
+            <span>Other gains</span>
+            <strong>{{ view.figures.other_gains }}</strong>
+            <p class="fine">{{ view.notes.other_gains }}</p>
+        </section>
+        <section class="card pad">
+            <span>Income</span>
+            <strong>{{ view.figures.income }}</strong>
+        </section>
+        <section class="card pad">
+            <span>Costs and expenses</span>
+            <strong>{{ view.figures.costs }}</strong>
+        </section>
+        <section class="card pad">
+            <span>Gifts, donations and lost</span>
+            <strong>{{ view.figures.gifts }}</strong>
+            <p class="fine">{{ view.notes.gifts }}</p>
+        </section>
+    </div>
+    <h2>Capital gains by month</h2>
+    <div class="chart">
+        {% if view.chart %}
+            {{ view.chart|safe }}
+        {% else %}
+            <p>No capital gains in this period.</p>
+        {% endif %}
+    </div>
+    <p><a href="{{ view.transactions_href }}">View transactions</a></p>
+    <h2>Reports</h2>
+    <p class="banner">{{ view.banner }}</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Report</th>
+                <th>Needed</th>
+                <th>Download</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in view.downloads %}
+                <tr>
+                    <td>{{ item.title }}</td>
+                    <td>{% if item.needed %}Yes{% else %}Optional{% endif %}</td>
+                    <td>
+                        {% for fmt in item.formats %}
+                            <a href="/reports/files/{{ item.slug }}.{{ fmt }}?tax_year={{ view.period.year }}{% if view.period.kind == 'custom' %}&period=custom&start={{ view.period.start }}&end={{ view.period.end }}{% endif %}">{{ fmt|upper }}</a>
+                        {% endfor %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p class="fine">
+        Transaction history is also kept as the enquiry record.
+        <a href="/reports/ledgers?tax_year={{ view.period.year }}">Loss ledgers</a>.
+        <a href="/reports/compare?tax_year={{ view.period.year }}">Koinly comparison</a>.
+    </p>
+    <h2>Previous reports</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>When</th>
+                <th>Period</th>
+                <th>Capital gains</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in view.snapshots %}
+                <tr>
+                    <td>{{ row.marked_at }}</td>
+                    <td>{{ row.label }}</td>
+                    <td>{{ row.figures.capital_gains }}</td>
+                    <td>Done</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="4">No snapshots yet. Mark the year as done to keep one.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock body %}

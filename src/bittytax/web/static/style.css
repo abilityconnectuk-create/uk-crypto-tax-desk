@@ -385,6 +385,10 @@ h3 { margin: 1rem 0 0.35rem; font-size: 0.95rem; }
 .chart-svg { display: block; width: 100%; height: auto; }
 .chart-area { fill: var(--blue-soft); }
 .chart-line { fill: none; stroke: var(--blue); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.month-bar { fill: var(--blue); }
+.month-bar.loss { fill: var(--red-fg); }
+.report-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; }
+.report-tiles .card strong { display: block; color: var(--navy); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
 .periods { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.2rem 0 0.9rem; }
 .periods a {
   padding: 0.25rem 0.65rem;

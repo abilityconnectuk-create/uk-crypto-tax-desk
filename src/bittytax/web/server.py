@@ -75,6 +75,7 @@ from .present import (
 )
 from .prices import load_misses, missing_slots, price_transactions
 from .queues import save_gap, save_transfer_note
+from .reports_http import dispatch as reports_dispatch
 from .rule_versions import record
 from .rules import accountant_review_items, list_rule_years
 from .sa108 import sa108_view
@@ -400,6 +401,8 @@ def _handler_for(  # pylint: disable=too-many-statements
                 accept_posted(self, desk)
             elif path.startswith("/wallets"):
                 wallets_handle(self, desk, method, path)
+            elif path == "/reports" or path.startswith("/reports/"):
+                reports_dispatch(self, desk, method, path)
             elif problem and method == "GET":
                 self._import_problem(problem.group(1))
             else:
@@ -1252,6 +1255,9 @@ def _year_action(path: str) -> str:
         "/matches",
         "/queues",
         "/wallets",
+        "/reports",
+        "/reports/ledgers",
+        "/reports/compare",
     }
     if path in kept:
         return path
