@@ -65,6 +65,7 @@ from .losses import for_year, save_claim, save_opening, schedule
 from .matching import apply_auto_matches, decide, match_view, save_settings
 from .pack import pack_context, pack_lines, render_pdf
 from .planning import hypothetical, plan_view
+from .portfolio_http import dispatch as portfolio_dispatch
 from .present import (
     avatar_slot,
     build_home,
@@ -403,6 +404,8 @@ def _handler_for(  # pylint: disable=too-many-statements
                 wallets_handle(self, desk, method, path)
             elif path == "/reports" or path.startswith("/reports/"):
                 reports_dispatch(self, desk, method, path)
+            elif portfolio_dispatch(self, desk, method, path):
+                return True
             elif problem and method == "GET":
                 self._import_problem(problem.group(1))
             else:
@@ -419,6 +422,7 @@ def _handler_for(  # pylint: disable=too-many-statements
                 _field(query, "hq"),
                 _field(query, "hsort") or "value",
                 _field(query, "hdir") or "desc",
+                as_at=_field(query, "as_at"),
             )
             self._page(
                 "home.html",
@@ -1258,6 +1262,9 @@ def _year_action(path: str) -> str:
         "/reports",
         "/reports/ledgers",
         "/reports/compare",
+        "/harvest",
+        "/nfts",
+        "/enquiry",
     }
     if path in kept:
         return path
@@ -1266,7 +1273,7 @@ def _year_action(path: str) -> str:
 
 def _year_keep(query: Mapping[str, List[str]]) -> List[Dict[str, str]]:
     kept = []
-    for key in ("range", "run", "hq", "hsort", "hdir", "exchange"):
+    for key in ("range", "run", "hq", "hsort", "hdir", "exchange", "as_at", "on"):
         value = _field(query, key)
         if value:
             kept.append({"key": key, "value": value})

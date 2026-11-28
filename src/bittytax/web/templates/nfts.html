@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block body %}
+    {% include "tabs.html" %}
+    <div class="page-head">
+        <div>
+            <h1>NFTs</h1>
+            <p class="lede">{{ view.note }}</p>
+            <p class="banner">{{ view.banner }}</p>
+        </div>
+        <form method="post" action="/prices/current">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="next" value="/nfts?tax_year={{ tax_year }}">
+            <button type="submit" class="ghost">Refresh prices</button>
+        </form>
+    </div>
+    <section class="card pad">
+        <h2>By collection</h2>
+        <table class="cards">
+            <thead>
+                <tr>
+                    <th>Collection</th>
+                    <th>Count</th>
+                    <th>Floor price</th>
+                    <th>Value</th>
+                    <th>Cost basis</th>
+                    <th>Gain / loss</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in view.collections %}
+                    <tr>
+                        <td data-label="Collection">{{ row.collection }}</td>
+                        <td data-label="Count">{{ row.count }}</td>
+                        <td data-label="Floor price">{{ row.floor }}</td>
+                        <td data-label="Value">{{ row.value }}</td>
+                        <td data-label="Cost basis">{{ row.cost }}</td>
+                        <td data-label="Gain / loss">{{ row.gain }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="6">No NFTs yet.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    <section class="card pad">
+        <h2>All NFTs</h2>
+        <table class="cards">
+            <thead>
+                <tr>
+                    <th>Asset</th>
+                    <th>Collection</th>
+                    <th>Balance</th>
+                    <th>Price</th>
+                    <th>Value</th>
+                    <th>Cost basis</th>
+                    <th>Gain / loss</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in view.tokens %}
+                    <tr>
+                        <td data-label="Asset">{{ row.asset }}</td>
+                        <td data-label="Collection">{{ row.collection }}</td>
+                        <td data-label="Balance">{{ row.quantity }}</td>
+                        <td data-label="Price">{{ row.price }}</td>
+                        <td data-label="Value">{{ row.value }}</td>
+                        <td data-label="Cost basis">{{ row.cost }}</td>
+                        <td data-label="Gain / loss">{{ row.gain }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="7">No NFTs yet.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+{% endblock body %}
