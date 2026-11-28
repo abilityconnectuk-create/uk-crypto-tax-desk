@@ -1,0 +1,8 @@
+<nav class="periods" aria-label="Portfolio sections">
+    <a href="/?tax_year={{ tax_year }}"
+       {% if section == "home" %}aria-current="page"{% endif %}>Holdings</a>
+    <a href="/nfts?tax_year={{ tax_year }}"
+       {% if section == "nfts" %}aria-current="page"{% endif %}>NFTs</a>
+    <a href="/harvest?tax_year={{ tax_year }}"
+       {% if section == "harvest" %}aria-current="page"{% endif %}>Loss harvesting</a>
+</nav>

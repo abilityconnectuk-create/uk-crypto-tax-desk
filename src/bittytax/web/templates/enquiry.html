@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Enquiry bundle</h1>
+            <p class="lede">
+                One dated zip for {{ view.year }}, with a SHA-256 digest for each file.
+                It stays in the local data directory.
+            </p>
+            <p class="banner">{{ view.banner }}</p>
+            <p>{{ view.retention }}</p>
+        </div>
+    </div>
+    {% if view.built %}
+        <p class="note">Stored {{ view.built }}.</p>
+    {% endif %}
+    <form method="post" action="/enquiry/build" class="card pad">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="tax_year" value="{{ view.year }}">
+        <button type="submit" class="btn primary">Build enquiry bundle</button>
+    </form>
+    <section class="card pad">
+        <h2>Stored bundles</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>File</th>
+                    <th>SHA-256 of the zip</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in view.bundles %}
+                    <tr>
+                        <td>
+                            <a href="/enquiry/download?tax_year={{ view.year }}&amp;name={{ item.name }}">{{ item.name }}</a>
+                        </td>
+                        <td>{{ item.sha256 }}</td>
+                        <td>
+                            <form method="post" action="/enquiry/verify">
+                                <input type="hidden" name="csrf" value="{{ csrf }}">
+                                <input type="hidden" name="tax_year" value="{{ view.year }}">
+                                <input type="hidden" name="name" value="{{ item.name }}">
+                                <button type="submit" class="ghost">Verify</button>
+                            </form>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="3">No bundle stored for this year yet.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% if view.result %}
+        <section class="card pad">
+            <h2>Verification</h2>
+            {% if view.result.error %}
+                <p class="warn">{{ view.result.error }}</p>
+            {% endif %}
+            <p>
+                {% if view.result.ok %}
+                    <span class="status ok">The checksums match</span>
+                {% else %}
+                    <span class="status bad">A checksum does not match</span>
+                {% endif %}
+            </p>
+            <p>Zip digest {% if view.result.zip_ok %}matches{% else %}does not match{% endif %}.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>File</th>
+                        <th>Result</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in view.result.files %}
+                        <tr>
+                            <td>{{ item.name }}</td>
+                            <td>{% if item.ok %}Matches{% else %}Does not match{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% endif %}
+{% endblock body %}

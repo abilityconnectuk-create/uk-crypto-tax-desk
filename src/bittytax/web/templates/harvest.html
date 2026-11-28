@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block body %}
+    {% include "tabs.html" %}
+    <div class="page-head">
+        <div>
+            <h1>Loss harvesting</h1>
+            <p class="lede">{{ view.note }}</p>
+            <p class="banner">{{ view.banner }}</p>
+            <p>This view is read-only. It places no orders.</p>
+        </div>
+    </div>
+    <section class="card pad">
+        <h2>UK rules that can change a loss</h2>
+        <ul>
+            {% for line in view.warnings %}
+                <li>{{ line }}</li>
+            {% endfor %}
+        </ul>
+        <p>
+            Annual exempt amount for {{ view.label }}: {{ view.allowance|gbp }}.
+            Four-year claim deadline: {{ view.deadline }}.
+            {{ ui.tip("annual_exempt") }}
+            {{ ui.tip("same_day") }}
+            {{ ui.tip("thirty_day") }}
+            {{ ui.tip("s104") }}
+        </p>
+        {% if view.deadline_state == "past" %}
+            <p class="warn">The four-year claim deadline for this year has passed.</p>
+        {% elif view.deadline_state == "near" %}
+            <p class="warn">The four-year claim deadline is within 90 days.</p>
+        {% endif %}
+    </section>
+    <form method="get" action="/harvest" class="card pad">
+        <label for="sale-date">Sale date</label>
+        <input id="sale-date" name="on" type="date" value="{{ view.sale_day }}">
+        <input type="hidden" name="tax_year" value="{{ view.tax_year }}">
+        <table class="cards">
+            <thead>
+                <tr>
+                    <th>Asset</th>
+                    <th>Balance</th>
+                    <th>Price</th>
+                    <th>Value</th>
+                    <th>Section 104 cost</th>
+                    <th>Potential gain / loss</th>
+                    <th>Amount to sell</th>
+                    <th>Simulated gain / loss</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in view.rows %}
+                    <tr>
+                        <td data-label="Asset">{{ row.asset }}</td>
+                        <td data-label="Balance">{{ row.balance }}</td>
+                        <td data-label="Price">{{ row.price }}</td>
+                        <td data-label="Value">{{ row.value }}</td>
+                        <td data-label="Section 104 cost">{{ row.cost }}</td>
+                        <td data-label="Potential gain / loss">{{ row.gain }}</td>
+                        <td data-label="Amount to sell">
+                            <label class="sr" for="amount-{{ row.key }}">Amount to sell of {{ row.asset }}</label>
+                            <input id="amount-{{ row.key }}"
+                                   name="amount_{{ row.key }}"
+                                   value="{{ row.amount }}"
+                                   inputmode="decimal">
+                            {% if row.clamped %}<span class="warn">{{ row.clamped }}</span>{% endif %}
+                        </td>
+                        <td data-label="Simulated gain / loss">{{ row.simulated_gain }}</td>
+                    </tr>
+                    {% if row.variant_warning %}
+                        <tr>
+                            <td colspan="8">
+                                Unclear wrapped or bridged variant. Treated as the same token for the warning.
+                                Each token has its own pool.
+                            </td>
+                        </tr>
+                    {% endif %}
+                    {% if row.matches %}
+                        <tr>
+                            <td colspan="8">
+                                <p>Acquisitions inside the 30-day window that would match a sale of {{ row.asset }}.</p>
+                                <ul>
+                                    {% for match in row.matches %}
+                                        <li>
+                                            {{ match.date }}
+                                            {{ match.wallet }}
+                                            {{ match.asset }}
+                                            quantity {{ match.quantity }}
+                                            taken {{ match.taken }}
+                                            {{ match.rule }}
+                                            {{ match.note }}
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="8">No acquisition of {{ row.asset }} is inside the same-day or 30-day window.</td>
+                        </tr>
+                    {% endif %}
+                {% else %}
+                    <tr>
+                        <td colspan="8">No fungible holdings yet.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <button type="submit" class="btn primary">Recalculate</button>
+    </form>
+{% endblock body %}

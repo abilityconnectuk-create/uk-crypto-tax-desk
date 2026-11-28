@@ -7,14 +7,17 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
+from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from .allocation_desk import claim_codes
+from .errors import DeskError
 from .events import read_events
 from .losses import for_year
 from .pack import pack_context, pack_lines
 from .pack_sections import extra_files
 from .sa108 import sa108_view
+from .year_pack import year_exports
 
 _README = """\
 UK Crypto Tax Desk accountant pack
@@ -38,6 +41,15 @@ accountant-review.txt lists items the rule file marks for an accountant.
 awaiting-tax-review.txt repeats the banner and the unconfirmed boxes.
 health.csv is the data-health list.
 audit.txt is a summary of the desk log. It does not contain secrets.
+reports/ holds every tax report for the year.
+ledgers/ holds the negligible-value schedule, the capital loss ledger and the
+miscellaneous income ledger.
+koinly-comparison.csv is the Koinly comparison. koinly-comparison.txt is used when
+none was imported.
+settings.json is the desk settings.
+rules/rules.yaml is the year rule file. rules/rule-status.txt marks each rule
+confirmed or unconfirmed.
+audit-log.jsonl is the full desk log.
 """
 
 
@@ -68,6 +80,7 @@ def build_zip(desk: Any, tax_year: int) -> bytes:
         "audit.txt": _audit(desk.root),
     }
     files.update(extra_files(desk, tax_year, context))
+    files.update(_year_files(desk, tax_year))
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, payload in files.items():
@@ -147,6 +160,13 @@ def _audit(root: Any) -> str:
     return "".join(
         f"{row.get('at', '')} {row.get('who', '')} {row.get('summary', '')}\n" for row in rows
     )
+
+
+def _year_files(desk: Any, tax_year: int) -> Dict[str, bytes]:
+    try:
+        return year_exports(desk, tax_year, date.today())
+    except (DeskError, OSError, ValueError) as exc:
+        return {"pack-note.txt": f"Some year files could not be built. {exc}\n".encode("utf-8")}
 
 
 def _pdf(lines: Sequence[str]) -> bytes:

@@ -12,12 +12,22 @@ import math
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from urllib.parse import urlencode
 
 from ..config import config
 from .dashboard import dashboard, tax_year_containing
 from .errors import DeskError
 from .filing import readiness
+from .position_book import (
+    apply_market,
+    holding_row,
+    is_nft,
+    nft_names,
+    pools_as_at,
+    top_movers,
+)
 from .prices import latest_unit_prices
+from .spot_prices import load_current
 from .store import Desk
 from .year_end import year_end_card
 
@@ -30,7 +40,15 @@ _SPAN_LABELS = (
     ("tax", "Tax year"),
     ("all", "All"),
 )
-_HOLD_SORTS = ("asset", "quantity", "value", "cost", "gain")
+_HOLD_SORTS = ("asset", "quantity", "value", "cost", "gain", "day")
+_COLUMNS = (
+    ("asset", "Asset"),
+    ("quantity", "Balance"),
+    ("value", "GBP value"),
+    ("cost", "Cost basis"),
+    ("gain", "Gain / loss"),
+    ("day", "24h"),
+)
 Point = Tuple[date, Decimal]
 
 
@@ -135,6 +153,7 @@ def build_home(
     sort: str,
     direction: str,
     today: Optional[date] = None,
+    as_at: str = "",
 ) -> Dict[str, Any]:
     """Home page view. ``year`` 0 uses the tax year that contains today."""
     moment = date.today() if today is None else today
@@ -145,45 +164,153 @@ def build_home(
     rows = desk.all_rows()
     prices = latest_unit_prices(desk)
     points = _slice(_marks(rows, prices), chosen, moment, int(board["tax_year"]))
-    hero, valued = _hero(board.get("holdings") or [])
     income = _income(desk, int(board["tax_year"]), bool(rows))
     health = desk.health(int(board["tax_year"]))
     health_total = int(health["total"])
-    holdings = filter_holdings(board.get("holdings") or [], query, sort, direction)
-    slices = _slices(board.get("holdings") or [])
+    portfolio = _portfolio(rows, board, prices, chosen, query, sort, direction, as_at, desk.root)
     return {
         "tax_year": int(board["tax_year"]),
         "label": str(board["label"]),
         "banner": str(board["banner"]),
         "losses": str(board["losses_carried"]),
-        "note": str(board.get("note") or ""),
+        "note": portfolio["note"],
         "allowance": str(board.get("allowance") or ""),
         "allowance_used": str(board.get("allowance_used") or ""),
         "allowance_remaining": str(board.get("allowance_remaining") or ""),
         "allowance_pct": _percent_used(board.get("allowance"), board.get("allowance_used")),
         "realised": str(board.get("realised") or ""),
         "income": income,
-        "cost": _sum_field(board.get("holdings") or [], "cost"),
-        "unrealised": _sum_field(board.get("holdings") or [], "unrealised"),
-        "hero": hero,
-        "hero_valued": valued,
+        "cost": portfolio["cost"],
+        "unrealised": portfolio["unrealised"],
+        "hero": portfolio["hero"],
+        "hero_valued": portfolio["hero_valued"],
         "change": _change(points),
         "span": chosen,
-        "periods": [{"id": key, "label": label} for key, label in _SPAN_LABELS],
+        "periods": _periods(str(board["label"])),
         "svg": _chart_svg(points),
         "points": [{"date": day.isoformat(), "value": f"{value}"} for day, value in points],
-        "slices": slices,
-        "donut": _ring(slices),
-        "holdings": holdings,
+        "slices": portfolio["slices"],
+        "donut": portfolio["donut"],
+        "holdings": portfolio["holdings"],
+        "columns": portfolio["columns"],
+        "movers": portfolio["movers"],
+        "priced_at": portfolio["priced_at"],
+        "as_at": portfolio["as_at"],
         "hq": query,
-        "hsort": sort if sort in _HOLD_SORTS else "value",
-        "hdir": direction if direction in ("asc", "desc") else "desc",
+        "hsort": portfolio["hsort"],
+        "hdir": portfolio["hdir"],
         "steps": guided_steps(desk.counts(), health_total),
         "health_total": health_total,
         "health": health,
         "year_end": year_end_card(desk, moment),
         "filing": readiness(desk, int(board["tax_year"]), moment),
     }
+
+
+def _portfolio(
+    rows: Sequence[Mapping[str, Any]],
+    board: Mapping[str, Any],
+    prices: Mapping[str, str],
+    span: str,
+    query: str,
+    sort: str,
+    direction: str,
+    as_at: str,
+    root: Any,
+) -> Dict[str, Any]:
+    """Holdings, allocation and movers. Current prices come from the on-demand cache."""
+    spot = load_current(root)
+    replayed, as_note = _book(rows, board.get("holdings") or [], prices, as_at)
+    book = apply_market(replayed, spot)
+    hero, valued = _hero(book)
+    sort_name = sort if sort in _HOLD_SORTS else "value"
+    sort_dir = direction if direction in ("asc", "desc") else "desc"
+    shown = "" if as_note.startswith("The as-at") else as_at[:10]
+    slices = _slices(book)
+    return {
+        "note": " ".join(part for part in (str(board.get("note") or ""), as_note) if part),
+        "cost": _sum_field(book, "cost"),
+        "unrealised": _sum_field(book, "unrealised"),
+        "hero": hero,
+        "hero_valued": valued,
+        "slices": slices,
+        "donut": _ring(slices),
+        "holdings": filter_holdings(book, query, sort_name, sort_dir),
+        "columns": _columns(span, int(board["tax_year"]), query, sort_name, sort_dir, shown),
+        "movers": top_movers(book),
+        "priced_at": _priced_at(spot),
+        "as_at": shown,
+        "hsort": sort_name,
+        "hdir": sort_dir,
+    }
+
+
+def _book(
+    rows: Sequence[Mapping[str, Any]],
+    holdings: Sequence[Mapping[str, Any]],
+    prices: Mapping[str, str],
+    as_at: str,
+) -> Tuple[List[Mapping[str, Any]], str]:
+    when = _as_date(as_at) if as_at else None
+    if as_at and when is None:
+        return _fungible(holdings, rows), "The as-at date was not recognised."
+    if when is None:
+        return _fungible(holdings, rows), ""
+    names = nft_names(rows)
+    built: List[Mapping[str, Any]] = []
+    for asset, slot in sorted(pools_as_at(rows, when).items()):
+        if asset in names or is_nft(asset):
+            continue
+        built.append(holding_row(asset, slot["quantity"], slot["cost"], prices.get(asset, "")))
+    return built, (
+        "Balances and the section 104 cost are replayed to this date. "
+        "Same-day and 30-day matching is not re-run."
+    )
+
+
+def _fungible(
+    holdings: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]
+) -> List[Mapping[str, Any]]:
+    names = nft_names(rows)
+    return [
+        row
+        for row in holdings
+        if str(row.get("asset") or "") not in names and not is_nft(str(row.get("asset") or ""))
+    ]
+
+
+def _periods(label: str) -> List[Dict[str, str]]:
+    periods = []
+    for key, text in _SPAN_LABELS:
+        if key == "tax":
+            periods.append({"id": key, "label": label, "title": "Current UK tax year"})
+        else:
+            periods.append({"id": key, "label": text, "title": text})
+    return periods
+
+
+def _columns(
+    span: str, year: int, query: str, sort: str, direction: str, as_at: str
+) -> List[Dict[str, str]]:
+    links = []
+    for key, label in _COLUMNS:
+        nxt = "asc" if sort == key and direction == "desc" else "desc"
+        params = {
+            "range": span,
+            "tax_year": str(year),
+            "hq": query,
+            "hsort": key,
+            "hdir": nxt,
+        }
+        if as_at:
+            params["as_at"] = as_at
+        links.append({"id": key, "label": label, "href": "/?" + urlencode(params)})
+    return links
+
+
+def _priced_at(spot: Mapping[str, Mapping[str, str]]) -> str:
+    stamps = [str(item.get("at") or "") for item in spot.values() if item.get("at")]
+    return max(stamps) if stamps else ""
 
 
 def filter_holdings(
@@ -204,6 +331,8 @@ def filter_holdings(
             return (str(row.get("asset", "")).casefold(), "")
         if key_name == "gain":
             return (_decimal(row.get("unrealised")), str(row.get("asset", "")))
+        if key_name == "day":
+            return (_decimal(row.get("day_pct")), str(row.get("asset", "")))
         if key_name == "value":
             return (_decimal(row.get("value") or row.get("cost")), str(row.get("asset", "")))
         return (_decimal(row.get(key_name)), str(row.get("asset", "")))
