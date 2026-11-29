@@ -4,14 +4,15 @@
 
 from __future__ import annotations
 
+import bisect
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .errors import DeskError
-from .events import append_event
+from .events import append_event, append_events
 
 _TAG = "own_wallet_transfer"
 _DEFAULTS = {
@@ -80,16 +81,40 @@ def apply_auto_matches(desk: Any, who: str) -> List[Dict[str, Any]]:
     settings = load_settings(desk.root)
     active, rejected = _state(_read_log(desk.root))
     used = _used(active)
-    applied = []
-    for item in propose(desk.all_rows(), settings):
+    rows = {str(row["id"]): row for row in desk.all_rows()}
+    changes: List[Dict[str, str]] = []
+    chosen: List[Tuple[Dict[str, Any], Mapping[str, Any], Mapping[str, Any]]] = []
+    for item in propose(list(rows.values()), settings):
         key = (item["out_id"], item["in_id"])
         if key in rejected or item["out_id"] in used or item["in_id"] in used:
             continue
         if item["score"] < int(settings["auto_score"]):
             continue
-        applied.append(_accept(desk, item, who, "auto"))
+        out_row = rows.get(str(item["out_id"]))
+        in_row = rows.get(str(item["in_id"]))
+        if out_row is None or in_row is None:
+            continue
+        _queue_retitle(changes, out_row, "Withdrawal")
+        _queue_retitle(changes, in_row, "Deposit")
+        chosen.append((item, out_row, in_row))
         used.add(item["out_id"])
         used.add(item["in_id"])
+    if changes:
+        desk.reclassify_many(changes, who or "local")
+    applied = [_auto_entry(item, out_row, in_row, who) for item, out_row, in_row in chosen]
+    _append_many(desk.root, applied)
+    append_events(
+        desk.root,
+        [
+            (
+                "match-auto",
+                who,
+                f"auto transfer pair {entry['asset']} score {entry['score']}.",
+                {"out_id": entry["out_id"], "in_id": entry["in_id"]},
+            )
+            for entry in applied
+        ],
+    )
     return applied
 
 
@@ -112,11 +137,16 @@ def decide(desk: Any, out_id: str, in_id: str, action: str, who: str) -> Dict[st
 
 def propose(rows: Sequence[Mapping[str, Any]], settings: Mapping[str, Any]) -> List[Dict[str, Any]]:
     """Candidate pairs, highest score first. Nothing is written."""
+    return _greedy(_indexed_pairs(rows, settings))
+
+
+def propose_scan(
+    rows: Sequence[Mapping[str, Any]], settings: Mapping[str, Any]
+) -> List[Dict[str, Any]]:
+    """Direct double loop. Tests check that ``propose`` returns these same pairs."""
     outgoing = [row for row in rows if _side(row) == "out"]
     incoming = [row for row in rows if _side(row) == "in"]
-    window = int(settings["window_hours"]) * 3600
-    percent = Decimal(str(settings["fee_percent"]))
-    absolute = Decimal(str(settings["fee_abs"]))
+    window, percent, absolute = _tolerances(settings)
     pairs = []
     for left in outgoing:
         for right in incoming:
@@ -125,6 +155,55 @@ def propose(rows: Sequence[Mapping[str, Any]], settings: Mapping[str, Any]) -> L
                 continue
             score, reason = scored
             pairs.append(_pair(left, right, score, reason))
+    return _greedy(pairs)
+
+
+def _indexed_pairs(
+    rows: Sequence[Mapping[str, Any]], settings: Mapping[str, Any]
+) -> List[Dict[str, Any]]:
+    window, percent, absolute = _tolerances(settings)
+    by_asset: Dict[str, List[Tuple[datetime, Mapping[str, Any]]]] = {}
+    for right in rows:
+        if _side(right) != "in":
+            continue
+        when = _when(str(right.get("timestamp") or ""))
+        if when is None:
+            continue
+        by_asset.setdefault(str(right.get("buy_asset") or ""), []).append((when, right))
+    for items in by_asset.values():
+        items.sort(key=lambda item: item[0])
+    stamps = {asset: [item[0] for item in items] for asset, items in by_asset.items()}
+    span = timedelta(seconds=window)
+    pairs = []
+    for left in rows:
+        if _side(left) != "out":
+            continue
+        out_when = _when(str(left.get("timestamp") or ""))
+        if out_when is None:
+            continue
+        asset = str(left.get("sell_asset") or "")
+        items = by_asset.get(asset, [])
+        times = stamps.get(asset, [])
+        start = bisect.bisect_left(times, out_when - span)
+        end = bisect.bisect_right(times, out_when + span)
+        for _, right in items[start:end]:
+            scored = _score(left, right, window, percent, absolute)
+            if scored is None:
+                continue
+            score, reason = scored
+            pairs.append(_pair(left, right, score, reason))
+    return pairs
+
+
+def _tolerances(settings: Mapping[str, Any]) -> Tuple[int, Decimal, Decimal]:
+    return (
+        int(settings["window_hours"]) * 3600,
+        Decimal(str(settings["fee_percent"])),
+        Decimal(str(settings["fee_abs"])),
+    )
+
+
+def _greedy(pairs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     pairs.sort(key=lambda item: (-int(item["score"]), item["out_id"], item["in_id"]))
     chosen: List[Dict[str, Any]] = []
     used: set = set()
@@ -135,6 +214,37 @@ def propose(rows: Sequence[Mapping[str, Any]], settings: Mapping[str, Any]) -> L
         used.add(item["in_id"])
         chosen.append(item)
     return chosen
+
+
+def _queue_retitle(changes: List[Dict[str, str]], row: Mapping[str, Any], new_type: str) -> None:
+    if str(row["type"]) == new_type and str(row.get("tag") or "") == _TAG:
+        return
+    changes.append(
+        {
+            "row_id": str(row["id"]),
+            "type": new_type,
+            "tag": _TAG,
+            "why": "Own-wallet transfer match.",
+        }
+    )
+
+
+def _auto_entry(
+    item: Mapping[str, Any], out_row: Mapping[str, Any], in_row: Mapping[str, Any], who: str
+) -> Dict[str, str]:
+    return {
+        "action": "auto",
+        "out_id": str(item["out_id"]),
+        "in_id": str(item["in_id"]),
+        "score": str(item["score"]),
+        "reason": str(item["reason"]),
+        "asset": str(item["asset"]),
+        "out_before": str(out_row["type"]),
+        "in_before": str(in_row["type"]),
+        "out_tag": str(out_row.get("tag") or ""),
+        "in_tag": str(in_row.get("tag") or ""),
+        "who": who or "local",
+    }
 
 
 def _accept(desk: Any, item: Mapping[str, Any], who: str, action: str) -> Dict[str, Any]:
@@ -395,6 +505,13 @@ def _read_log(root: Path) -> List[Dict[str, str]]:
 
 
 def _append(root: Path, entry: Mapping[str, str]) -> None:
+    _append_many(root, [entry])
+
+
+def _append_many(root: Path, entries: Sequence[Mapping[str, str]]) -> None:
+    if not entries:
+        return
     path = root / "matches.jsonl"
     with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(dict(entry), ensure_ascii=True, sort_keys=True) + "\n")
+        for entry in entries:
+            handle.write(json.dumps(dict(entry), ensure_ascii=True, sort_keys=True) + "\n")

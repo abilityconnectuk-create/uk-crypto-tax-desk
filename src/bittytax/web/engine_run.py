@@ -70,13 +70,18 @@ def _capture_output() -> Iterator[_Capture]:
 
 def run_tax_year(csv_path: str, tax_year: int) -> Dict[str, Any]:
     """Calculate ``tax_year`` from a BittyTax CSV. ``tax_year`` is the year ending 5 April."""
-    if Year(tax_year) not in CalculateCapitalGains.CG_DATA_INDIVIDUAL:
-        raise DeskError(f"Tax year {tax_year} is not one the calculator supports.")
+    return run_tax_years(csv_path, [tax_year])[tax_year]
 
+
+def run_tax_years(csv_path: str, years: List[int]) -> Dict[int, Dict[str, Any]]:
+    """One import and one pool, then each named year's totals from that same pool."""
+    for tax_year in years:
+        if Year(tax_year) not in CalculateCapitalGains.CG_DATA_INDIVIDUAL:
+            raise DeskError(f"Tax year {tax_year} is not one the calculator supports.")
     with _offline_prices():
         with _capture_output() as buffer:
             try:
-                report = _run(csv_path, tax_year)
+                prepared = _prepare(csv_path)
             except ImportFailureError as exc:
                 raise DeskError(
                     _failure_text(buffer, "The transaction records could not be imported.")
@@ -86,8 +91,24 @@ def run_tax_year(csv_path: str, tax_year: int) -> Dict[str, Any]:
                     "A row has no value in the local currency. "
                     "This desk does not look up prices. Add the value, then run the report again."
                 ) from exc
-    report["messages"] = _ANSI.sub("", buffer.getvalue()).strip()
-    return report
+            shared = buffer.getvalue()
+            packed: Dict[int, Dict[str, Any]] = {}
+            for tax_year in years:
+                buffer.seek(0)
+                buffer.truncate(0)
+                _do_each_tax_year(prepared["tax"], Year(tax_year), False)
+                stored = prepared["tax"].tax_report[Year(tax_year)]
+                report = _pack(
+                    tax_year,
+                    prepared["integrity_ok"],
+                    prepared["payload"],
+                    stored["CapitalGains"],
+                    stored["Income"],
+                    prepared["tax"].holdings,
+                )
+                report["messages"] = _ANSI.sub("", shared + buffer.getvalue()).strip()
+                packed[tax_year] = report
+    return packed
 
 
 def _failure_text(buffer: _Capture, lead: str) -> str:
@@ -97,7 +118,7 @@ def _failure_text(buffer: _Capture, lead: str) -> str:
     return f"{lead}\n{detail}"
 
 
-def _run(csv_path: str, tax_year: int) -> Dict[str, Any]:
+def _prepare(csv_path: str) -> Dict[str, Any]:
     records = _do_import(csv_path)
     audit = AuditRecords(records)
     tax, _value_asset = _do_tax(records, TaxRules.UK_INDIVIDUAL, False)
@@ -105,11 +126,7 @@ def _run(csv_path: str, tax_year: int) -> Dict[str, Any]:
     tax.process_margin_trades()
     payload = tax.snapshot_payload(str(config.review_rows))
     integrity_ok = _do_integrity_check(audit, tax.holdings)
-    _do_each_tax_year(tax, Year(tax_year), False)
-    packed = tax.tax_report[Year(tax_year)]
-    return _pack(
-        tax_year, integrity_ok, payload, packed["CapitalGains"], packed["Income"], tax.holdings
-    )
+    return {"tax": tax, "payload": payload, "integrity_ok": integrity_ok}
 
 
 def _pack(

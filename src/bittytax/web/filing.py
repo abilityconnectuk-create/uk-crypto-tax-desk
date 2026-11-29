@@ -95,10 +95,13 @@ def readiness(
     desk: Any, year: int, today: Optional[date] = None, threshold: Optional[Decimal] = None
 ) -> Dict[str, Any]:
     """Open items for one tax year, and whether that year is ready to file."""
+    _progress(desk, "Reading the ledger")
     when = date.today() if today is None else today
     band = load_threshold(desk.root) if threshold is None else threshold
+    _progress(desk, "Calculating the tax year")
     report = _report(desk, year)
     rows = list(desk.all_rows())
+    _progress(desk, "Checking transfers")
     loss_rows = _loss_rows(desk, when)
     rules = load_rules(year)
     sa108 = load_sa108(year)
@@ -117,7 +120,14 @@ def readiness(
     found.extend(accepted_gap_items(_spec_boxes(sa108), gaps(desk.root), year))
     found.extend(transaction_warning_items(desk, year))
     found.extend(report_difference_items(desk, year, band))
+    _progress(desk, "Finishing the checklist")
     return summarise(found, year, band)
+
+
+def _progress(desk: Any, message: str) -> None:
+    note = getattr(desk, "note_progress", None)
+    if note is not None:
+        note(message)
 
 
 def report_difference_items(desk: Any, year: int, threshold: Decimal) -> List[Dict[str, str]]:

@@ -7,7 +7,6 @@ from __future__ import annotations
 import csv
 import io
 import tempfile
-from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -15,7 +14,7 @@ from .convert import POSSIBLE_SPAM
 from .engine_run import run_tax_year
 from .rules import load_rules
 from .tag_set import rewrite_cells, settle
-from .taxyear import tax_year_containing
+from .taxyear import tax_year_of_text
 
 _BANNER = "AWAITING TAX REVIEW"
 _TRANSFER = "transfer"
@@ -170,14 +169,21 @@ def _tags_on(rows: Sequence[Mapping[str, Any]]) -> List[str]:
     return found
 
 
+_SPECS: Dict[int, Dict[str, Dict[str, Any]]] = {}
+
+
 def _spec(tag: str, tax_year: int) -> Optional[Dict[str, Any]]:
     if not tag:
         return None
     rules = load_rules(tax_year) or {}
-    for item in rules.get("defi", {}).get("tags", []):
-        if isinstance(item, dict) and str(item.get("id") or "") == tag:
-            return item
-    return None
+    index = _SPECS.get(id(rules))
+    if index is None:
+        index = {}
+        for item in rules.get("defi", {}).get("tags", []):
+            if isinstance(item, dict) and item.get("id"):
+                index[str(item["id"])] = item
+        _SPECS[id(rules)] = index
+    return index.get(tag)
 
 
 def _type_for(row: Mapping[str, Any], spec: Optional[Mapping[str, Any]]) -> str:
@@ -280,9 +286,4 @@ def _transfer_type(row: Mapping[str, Any]) -> str:
 
 
 def _year(row: Mapping[str, Any]) -> int:
-    text = str(row.get("timestamp") or "")[:10]
-    try:
-        when = datetime.strptime(text, "%Y-%m-%d").date()
-    except ValueError:
-        when = date.today()
-    return tax_year_containing(when)
+    return tax_year_of_text(str(row.get("timestamp") or ""))

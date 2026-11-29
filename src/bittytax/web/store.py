@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .convert import (
     IGNORED,
@@ -27,7 +27,7 @@ from .convert import (
     convert_file,
     unmapped_rows,
 )
-from .engine_run import report_csv, run_tax_year
+from .engine_run import report_csv, run_tax_years, supported_years
 from .errors import DeskError
 from .events import append_event
 from .health import analyse
@@ -54,8 +54,13 @@ class Desk:  # pylint: disable=too-many-public-methods
     def __init__(self, root: Path) -> None:
         self.root = root
         self.raw_dir = root / "raw"
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._calc_lock = threading.Lock()
         self._row_cache: Optional[Tuple[Tuple[int, ...], List[Dict[str, Any]]]] = None
+        self._ledger_cache: Optional[Tuple[int, List[Dict[str, Any]]]] = None
+        self._facts_cache: Optional[Tuple[Tuple[int, ...], Dict[str, Dict[str, str]]]] = None
+        self._digest_cache: Dict[str, Tuple[int, str]] = {}
+        self.note_progress: Optional[Callable[[str], None]] = None
         self.root.mkdir(parents=True, exist_ok=True)
         self.raw_dir.mkdir(parents=True, exist_ok=True)
 
@@ -97,7 +102,9 @@ class Desk:  # pylint: disable=too-many-public-methods
         entry["idempotent"] = False
         return entry
 
-    def import_bytes(self, filename: str, data: bytes, who: str = "local") -> Dict[str, Any]:
+    def import_bytes(
+        self, filename: str, data: bytes, who: str = "local", auto_match: bool = True
+    ) -> Dict[str, Any]:
         if not data:
             raise DeskError("The file is empty.")
         name = _safe_name(filename)
@@ -184,7 +191,8 @@ class Desk:  # pylint: disable=too-many-public-methods
 
         apply_koinly_labels(self, entry, who)
         apply_enabled_rules(self, who)
-        apply_auto_matches(self, who)
+        if auto_match:
+            apply_auto_matches(self, who)
         return entry
 
     def imports(self) -> List[Dict[str, Any]]:
@@ -458,18 +466,61 @@ class Desk:  # pylint: disable=too-many-public-methods
         }
 
     def report(self, tax_year: int) -> Dict[str, Any]:
+        known = [int(item["year"]) for item in supported_years()]
+        if tax_year not in known:
+            raise DeskError(f"Tax year {tax_year} is not one the calculator supports.")
         with self._lock:
             self._write_effective_unlocked()
-            source = self._tax_source_unlocked()
-            source = _confirmed_rules(self.root, source, tax_year)
-            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            base = self._tax_source_unlocked()
+            source = _confirmed_rules(self.root, base, tax_year)
+            digest = self._digest_of(source)
         cache = self.root / "report-cache" / f"{tax_year}-{digest}.json"
         if cache.is_file():
             return json.loads(cache.read_text(encoding="utf-8"))
-        report = run_tax_year(str(source), tax_year)
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        _write_json(cache, report)
-        return report
+        self._progress("Calculating the tax year")
+        with self._calc_lock:
+            if cache.is_file():
+                return json.loads(cache.read_text(encoding="utf-8"))
+            return self._fill_reports(base, source, digest, tax_year, known)
+
+    def _fill_reports(
+        self, base: Path, source: Path, digest: str, tax_year: int, known: Sequence[int]
+    ) -> Dict[str, Any]:
+        data = source.read_bytes()
+        group = [tax_year]
+        for year in known:
+            if year == tax_year:
+                continue
+            other = _confirmed_rules(self.root, base, year)
+            if other.read_bytes() == data:
+                group.append(year)
+        missing = [
+            year
+            for year in group
+            if not (self.root / "report-cache" / f"{year}-{digest}.json").is_file()
+        ]
+        if missing:
+            reports = run_tax_years(str(source), missing)
+            folder = self.root / "report-cache"
+            folder.mkdir(parents=True, exist_ok=True)
+            for year, packed in reports.items():
+                _write_json(folder / f"{year}-{digest}.json", packed)
+        stored = self.root / "report-cache" / f"{tax_year}-{digest}.json"
+        return json.loads(stored.read_text(encoding="utf-8"))
+
+    def _digest_of(self, path: Path) -> str:
+        stamp = _file_stamp(path)
+        found = self._digest_cache.get(str(path))
+        if found is not None and found[0] == stamp:
+            return found[1]
+        digest = _file_digest(path)
+        self._digest_cache[str(path)] = (stamp, digest)
+        return digest
+
+    def _progress(self, message: str) -> None:
+        note = self.note_progress
+        if note is not None:
+            note(message)
 
     def _tax_source_unlocked(self) -> Path:
         """Calculator file. A confirmed DeFi tag can change a type. An unconfirmed tag cannot."""
@@ -510,8 +561,15 @@ class Desk:  # pylint: disable=too-many-public-methods
         _write_json(cache, {"total": total})
         return total
 
+    def peek_health_count(self, tax_year: int) -> Optional[int]:
+        """Cached health total, or None when this year has not been counted yet."""
+        try:
+            return self._read_health_cache(tax_year)
+        except (OSError, ValueError, json.JSONDecodeError):
+            return None
+
     def _health_cache_path(self, tax_year: int) -> Path:
-        digest = _file_digest(self.records_path)
+        digest = self._digest_of(self.records_path)
         return self.root / "health-cache" / f"{tax_year}-{digest}.json"
 
     def _read_health_cache(self, tax_year: int) -> Optional[int]:
@@ -561,12 +619,13 @@ class Desk:  # pylint: disable=too-many-public-methods
             self._write_effective_unlocked()
 
     def _effective_rows(self) -> List[Dict[str, Any]]:
-        stamp = _source_stamp(self.root)
-        if self._row_cache is not None and self._row_cache[0] == stamp:
-            return list(self._row_cache[1])
-        rows = self._build_rows()
-        self._row_cache = (stamp, rows)
-        return list(rows)
+        with self._lock:
+            stamp = _source_stamp(self.root)
+            if self._row_cache is not None and self._row_cache[0] == stamp:
+                return list(self._row_cache[1])
+            rows = self._build_rows()
+            self._row_cache = (stamp, rows)
+            return list(rows)
 
     def _build_rows(self) -> List[Dict[str, Any]]:
         changes = _latest_changes(self.change_log())
@@ -608,8 +667,14 @@ class Desk:  # pylint: disable=too-many-public-methods
         return rows
 
     def _import_facts(self) -> Dict[str, Dict[str, str]]:
-        found: Dict[str, Dict[str, str]] = {}
         manifest = {item["id"]: item for item in self.imports()}
+        stamps = [_file_stamp(self.root / "ledger.json")]
+        for item in manifest.values():
+            stamps.append(_file_stamp(self.root / str(item.get("raw_path") or "")))
+        key = tuple(stamps)
+        if self._facts_cache is not None and self._facts_cache[0] == key:
+            return self._facts_cache[1]
+        found: Dict[str, Dict[str, str]] = {}
         grouped: Dict[str, List[Dict[str, Any]]] = {}
         for stored in self._ledger_rows():
             grouped.setdefault(str(stored["import_id"]), []).append(stored)
@@ -623,6 +688,7 @@ class Desk:  # pylint: disable=too-many-public-methods
                 continue
             for stored, fact in zip(stored_rows, parsed):
                 found[str(stored["id"])] = fact
+        self._facts_cache = (key, found)
         return found
 
     def _import_sources(self) -> Dict[str, Dict[str, Any]]:
@@ -638,7 +704,13 @@ class Desk:  # pylint: disable=too-many-public-methods
         return found
 
     def _ledger_rows(self) -> List[Dict[str, Any]]:
-        return list(_read_json(self.root / "ledger.json", {"rows": []})["rows"])
+        path = self.root / "ledger.json"
+        stamp = _file_stamp(path)
+        if self._ledger_cache is not None and self._ledger_cache[0] == stamp:
+            return list(self._ledger_cache[1])
+        rows = list(_read_json(path, {"rows": []})["rows"])
+        self._ledger_cache = (stamp, rows)
+        return list(rows)
 
     def _write_effective_unlocked(self) -> None:
         header = bittytax_header()

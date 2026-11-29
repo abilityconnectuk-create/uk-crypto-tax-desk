@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 
@@ -17,11 +17,24 @@ _SA108_URL = (
 )
 
 
+_ROOTS: Dict[str, Path] = {}
+
+
 def config_root() -> Path:
     """Directory that holds ``sa108/`` and ``rules/``."""
     chosen = os.environ.get("UK_CRYPTO_TAX_DESK_RULES", "").strip()
+    cached = _ROOTS.get(chosen)
+    if cached is not None:
+        return cached
     if chosen:
-        return Path(chosen).expanduser()
+        found = Path(chosen).expanduser()
+    else:
+        found = _discovered_root()
+    _ROOTS[chosen] = found
+    return found
+
+
+def _discovered_root() -> Path:
     start = Path(__file__).resolve()
     for parent in start.parents:
         candidate = parent / "config"
@@ -189,9 +202,17 @@ def unconfirmed_names(document: Optional[Mapping[str, Any]], file_label: str) ->
     return _unique_names(names)
 
 
+_RULE_CACHE: Dict[Tuple[str, int, int], Dict[str, Any]] = {}
+
+
 def _load_optional(path: Path) -> Optional[Dict[str, Any]]:
     if not path.is_file():
         return None
+    stat = path.stat()
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    cached = _RULE_CACHE.get(key)
+    if cached is not None:
+        return cached
     try:
         loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     except OSError as exc:
@@ -200,6 +221,7 @@ def _load_optional(path: Path) -> Optional[Dict[str, Any]]:
         raise DeskError(f"{path.name} is not valid YAML.") from exc
     if not isinstance(loaded, dict):
         raise DeskError(f"{path.name} must be a mapping.")
+    _RULE_CACHE[key] = loaded
     return loaded
 
 

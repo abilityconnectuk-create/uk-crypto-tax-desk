@@ -7,6 +7,7 @@
         <meta name="csrf-token" content="{{ csrf }}">
         <link rel="stylesheet" href="/static/style.css">
         <script src="/static/desk.js"></script>
+        {% block extra_head %}{% endblock %}
     </head>
     <body class="{% if section == 'login' %}is-gate{% elif section == 'import-add' %}is-flow{% elif printable %}is-print{% endif %}">
         {% import "macros.html" as ui %}

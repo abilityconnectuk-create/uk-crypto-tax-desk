@@ -9,14 +9,13 @@ Shipped files do not. The banner stays up until the owner edits the file.
 from __future__ import annotations
 
 import os
-from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
 
-from .taxyear import tax_year_containing
+from .taxyear import tax_year_of_text
 
 BANNER = "awaiting owner approval"
 _VALUE_INDEX = {"buy_value": 3, "sell_value": 6, "fee_value": 9}
@@ -49,14 +48,22 @@ def document(ending_year: int) -> Dict[str, Any]:
     return loaded
 
 
+_FIND: Dict[int, Dict[str, Dict[str, Any]]] = {}
+
+
 def find(tag: str, ending_year: int) -> Optional[Dict[str, Any]]:
     """One tag, or None when this year has no such id."""
     if not tag:
         return None
-    for item in document(ending_year).get("tags") or []:
-        if isinstance(item, dict) and str(item.get("id") or "") == tag:
-            return item
-    return None
+    loaded = document(ending_year)
+    index = _FIND.get(id(loaded))
+    if index is None:
+        index = {}
+        for item in loaded.get("tags") or []:
+            if isinstance(item, dict) and item.get("id"):
+                index[str(item["id"])] = item
+        _FIND[id(loaded)] = index
+    return index.get(tag)
 
 
 def describe(tag: str, ending_year: int, row: Optional[Mapping[str, Any]] = None) -> Dict[str, str]:
@@ -356,12 +363,7 @@ def _source_title(spec: Mapping[str, Any]) -> str:
 
 
 def _year(row: Mapping[str, Any]) -> int:
-    text = str(row.get("timestamp") or row.get("date") or "")[:10]
-    try:
-        when = datetime.strptime(text, "%Y-%m-%d").date()
-    except ValueError:
-        when = date.today()
-    return tax_year_containing(when)
+    return tax_year_of_text(str(row.get("timestamp") or row.get("date") or ""))
 
 
 def _year_from_cells(cells: Sequence[str]) -> int:
@@ -391,10 +393,21 @@ def _path(ending_year: int) -> Optional[Path]:
     return root / "tags" / f"{slug}.yaml"
 
 
+_CONFIG_DIR: Optional[Path] = None
+_CONFIG_READY = False
+
+
 def _config_dir() -> Optional[Path]:
+    global _CONFIG_DIR, _CONFIG_READY  # pylint: disable=global-statement
+    if _CONFIG_READY:
+        return _CONFIG_DIR
     start = Path(__file__).resolve()
+    found = None
     for parent in start.parents:
         candidate = parent / "config"
         if (candidate / "sa108").is_dir():
-            return candidate
-    return None
+            found = candidate
+            break
+    _CONFIG_DIR = found
+    _CONFIG_READY = True
+    return found

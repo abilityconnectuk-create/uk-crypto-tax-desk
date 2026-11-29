@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .dashboard import tax_year_containing
 from .errors import DeskError
 from .rules import parameter
+from .taxyear import calendar_day
 
 _PENCE = Decimal("0.01")
 _BANNER = "confirmed"
@@ -183,12 +184,10 @@ def _years(desk: Any, opening_year: str) -> List[int]:
     if opening_year.isdigit():
         found.add(int(opening_year))
     for row in desk.all_rows():
-        text = str(row.get("timestamp") or "")[:10]
-        try:
-            when = datetime.strptime(text, "%Y-%m-%d").date()
-        except ValueError:
+        day = calendar_day(str(row.get("timestamp") or "")[:10])
+        if day is None:
             continue
-        found.add(tax_year_containing(when))
+        found.add(tax_year_containing(day))
     return sorted(found)
 
 
