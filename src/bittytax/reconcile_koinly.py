@@ -861,8 +861,10 @@ def _kind(name: str, rows: Sequence[Sequence[str]]) -> str:
 
 def _header_index(rows: Sequence[Sequence[str]]) -> Optional[int]:
     for index, raw in enumerate(rows[:12]):
-        names = {cell.strip().casefold() for cell in raw}
-        if "date" in names or "currency" in names or "asset" in names or "type" in names:
+        names = {cell.strip().casefold().lstrip("\ufeff") for cell in raw if cell.strip()}
+        if names & {"date", "currency", "asset", "type"}:
+            return index
+        if any(name.startswith("date ") for name in names):
             return index
     return None
 

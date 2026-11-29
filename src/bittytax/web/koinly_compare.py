@@ -4,11 +4,8 @@
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import json
-import re
 import threading
 from datetime import datetime
 from decimal import Decimal
@@ -18,6 +15,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from ..config import config
 from .desk_settings import usd_gbp_rates
 from .errors import DeskError
+from .koinly_csv import read_report_rows, report_body
 from .koinly_reconcile import load_tolerance
 from .report_files import income_lines, load_bundle, sa108_totals
 from .report_io import (
@@ -868,7 +866,7 @@ def _parse_rows(
     rows = []
     for raw in _dicts(text):
         asset = _cell(raw, "asset", "currency", "currency name", "sent currency")
-        day = parse_day(_cell(raw, "date", "date acquired", "datetime")) or (
+        day = parse_day(_cell(raw, "date", "date sold", "date acquired", "datetime")) or (
             fallback_day if slug == "holdings" else ""
         )
         usd = _money_cell(raw, "gain", "amount", "value", "net value", "cost", "cost basis")
@@ -1228,31 +1226,15 @@ def _blob(row: Optional[Mapping[str, Any]]) -> str:
 
 
 def _currency(text: str) -> str:
-    header = text.splitlines()[0].upper() if text else ""
+    body = report_body(text)
+    header = body.splitlines()[0].upper() if body else ""
     if "GBP" in header and "USD" not in header:
         return "GBP"
     return "USD"
 
 
 def _dicts(text: str) -> List[Dict[str, str]]:
-    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
-    if not reader.fieldnames:
-        return []
-    rows = []
-    for raw in reader:
-        packed = {}
-        for key, value in raw.items():
-            if key is None:
-                continue
-            packed[_canon(key)] = "" if value is None else value.strip()
-        rows.append(packed)
-    return rows
-
-
-def _canon(name: str) -> str:
-    text = name.strip().casefold()
-    text = re.sub(r"\s*\([a-z]{3}\)", "", text)
-    return " ".join(text.split())
+    return read_report_rows(text)
 
 
 def _cell(raw: Mapping[str, str], *names: str) -> str:
@@ -1290,4 +1272,4 @@ def _box_from_label(label: str) -> str:
 def _read(path: Path) -> str:
     if not path.is_file():
         return ""
-    return path.read_text(encoding="utf-8")
+    return path.read_text(encoding="utf-8-sig")

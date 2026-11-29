@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 
 import pytest
 
+from bittytax.web.exchange_csv import open_gaps
 from bittytax.web.filing import readiness, report_difference_items
 from bittytax.web.koinly_compare import (
     accept_difference,
@@ -306,6 +307,87 @@ def test_fx_missing_price_and_an_unreviewed_row(tmp_path: Path) -> None:
         row for row in wide["rows"] if row["asset"] == "ETH" and row["report"] == "Capital gains"
     )
     assert eth_wide["status"] == "matched"
+
+
+def test_a_title_line_parses_and_the_comparison_matches(tmp_path: Path) -> None:
+    """A Koinly title and a blank line are not the header. The rows still match."""
+    capital = (
+        "Date Sold,Asset,Quantity,Cost (GBP),Proceeds (GBP),Gain (GBP),Description\n"
+        "2025-06-01,ETH,1,64,160,80,sample\n"
+    )
+    income = "Date,Asset,Tag,Amount (GBP),Description\n2025-08-01,ETH,staking,16,staking\n"
+    other = "Date,Asset,Type,Gain (GBP),Description\n2025-07-01,FUT,futures,40,sample\n"
+    holdings = "Date,Asset,Quantity,Cost (GBP)\n2026-04-05,ETH,2,144\n"
+    plain = tmp_path / "plain"
+    titled = tmp_path / "titled"
+    plain.mkdir()
+    titled.mkdir()
+    bodies = {
+        "capital_gains": capital.encode("utf-8"),
+        "income": income.encode("utf-8"),
+        "other_gains": other.encode("utf-8"),
+        "holdings": holdings.encode("utf-8"),
+    }
+    store_report_files(plain, 2026, bodies)
+    store_report_files(
+        titled,
+        2026,
+        {
+            "capital_gains": ("\ufeffCapital gains report 2024 - 25\n\n" + capital).encode("utf-8"),
+            "income": ("Income report 2024 - 25\n\n" + income).encode("utf-8"),
+            "other_gains": ("Other gains report 2024 - 25\n\n" + other).encode("utf-8"),
+            "holdings": ("End of year holdings 2024 - 25\n\n" + holdings).encode("utf-8"),
+        },
+    )
+    report = _report()
+    left = compare_desk(_Desk(plain, _rows(), report), 2026, Decimal("0.01"))
+    right = compare_desk(_Desk(titled, _rows(), report), 2026, Decimal("0.01"))
+    assert _shape(left) == _shape(right)
+    eth = next(
+        row for row in right["rows"] if row["asset"] == "ETH" and row["report"] == "Capital gains"
+    )
+    assert eth["status"] == "matched"
+    assert eth["koinly"] == "80.00"
+    assert eth["rate"] == "1"
+    assert eth["rate_date"] == "2025-06-01"
+    assert all("report 2024" not in str(row["asset"]) for row in right["rows"])
+
+
+def test_ready_counts_follow_the_parsed_koinly_rows(tmp_path: Path) -> None:
+    capital = (
+        "\ufeffCapital gains report 2024 - 25\n\n"
+        "Date Sold,Asset,Quantity,Cost (GBP),Proceeds (GBP),Gain (GBP),Description\n"
+        "2025-06-01,ETH,1,64,160,80,sample\n"
+        "2025-06-02,SOL,1,1,11,10,extra\n"
+    ).encode("utf-8")
+    store_report_files(tmp_path, 2026, {"capital_gains": capital})
+    desk = Desk(tmp_path)
+    report = _report()
+    desk.report = lambda year: report  # type: ignore[method-assign]
+    desk.all_rows = _rows  # type: ignore[method-assign]
+    board = readiness(desk, 2026, datetime(2026, 11, 28).date(), Decimal("0.01"))
+    counts = {row["key"]: row["count"] for row in board["counts"]}
+    parsed = open_differences(desk, 2026, Decimal("0.01"))
+    gaps = open_gaps(desk, 2026)
+    assert counts["koinly_difference"] == len(parsed)
+    assert counts["koinly_difference"] == len(report_difference_items(desk, 2026, Decimal("0.01")))
+    assert counts["exchange_gap"] == len(gaps) == 0
+    assert any(item["name"].startswith("Capital gains SOL") for item in board["items"])
+    assert not any("report 2024" in item["name"] for item in board["items"])
+    compared = compare_desk(desk, 2026, Decimal("0.01"))
+    eth = next(
+        row
+        for row in compared["rows"]
+        if row["asset"] == "ETH" and row["report"] == "Capital gains"
+    )
+    assert eth["status"] == "matched"
+
+
+def _shape(board: Dict[str, Any]) -> List[tuple]:
+    return [
+        (row["report"], row["asset"], row["date"], row["status"], row["koinly"], row["desk"])
+        for row in board["rows"]
+    ]
 
 
 def _yaml(path: Path, text: str) -> None:

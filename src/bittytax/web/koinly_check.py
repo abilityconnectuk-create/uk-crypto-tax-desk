@@ -4,12 +4,11 @@
 
 from __future__ import annotations
 
-import csv
-import io
-import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from .koinly_csv import read_report_rows
 
 _PENCE = Decimal("0.01")
 _TOTALS = {"total", "totals", "grand total", "subtotal", "sum"}
@@ -175,24 +174,7 @@ def _disposed_asset(raw: Mapping[str, str]) -> str:
 
 
 def _dicts(text: str) -> List[Dict[str, str]]:
-    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
-    if not reader.fieldnames:
-        return []
-    rows = []
-    for raw in reader:
-        packed = {}
-        for key, value in raw.items():
-            if key is None:
-                continue
-            packed[_canon(key)] = "" if value is None else value.strip()
-        rows.append(packed)
-    return rows
-
-
-def _canon(name: str) -> str:
-    text = name.strip().casefold()
-    text = re.sub(r"\s*\([a-z]{3}\)", "", text)
-    return " ".join(text.split())
+    return read_report_rows(text)
 
 
 def _cell(raw: Mapping[str, str], *names: str) -> str:
