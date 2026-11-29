@@ -68,6 +68,21 @@ class _Desk:
         return self._report
 
 
+class _ReadyDesk(Desk):
+    """A real desk whose calculator output is the made-up report."""
+
+    def __init__(self, root: Path, fixed: Dict[str, Any]) -> None:
+        super().__init__(root)
+        self._fixed = fixed
+
+    def all_rows(self) -> List[Dict[str, Any]]:
+        return _rows()
+
+    def report(self, tax_year: int) -> Dict[str, Any]:
+        del tax_year
+        return self._fixed
+
+
 def _rates(root: Path) -> None:
     write_json(
         root / "price-cache.json",
@@ -361,10 +376,7 @@ def test_ready_counts_follow_the_parsed_koinly_rows(tmp_path: Path) -> None:
         "2025-06-02,SOL,1,1,11,10,extra\n"
     ).encode("utf-8")
     store_report_files(tmp_path, 2026, {"capital_gains": capital})
-    desk = Desk(tmp_path)
-    report = _report()
-    desk.report = lambda year: report  # type: ignore[method-assign]
-    desk.all_rows = _rows  # type: ignore[method-assign]
+    desk = _ReadyDesk(tmp_path, _report())
     board = readiness(desk, 2026, datetime(2026, 11, 28).date(), Decimal("0.01"))
     counts = {row["key"]: row["count"] for row in board["counts"]}
     parsed = open_differences(desk, 2026, Decimal("0.01"))
