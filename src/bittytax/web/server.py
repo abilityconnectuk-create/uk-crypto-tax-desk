@@ -158,7 +158,7 @@ def serve(root: Path, port: int, host: str = "127.0.0.1") -> None:
 
 
 class _QuietServer(ThreadingHTTPServer):
-    """A client that closes the connection is not a traceback."""
+    """A client that closes the connection is not a server fault."""
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         if calc_jobs.disconnected():
