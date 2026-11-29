@@ -21,6 +21,7 @@ from .koinly_compare import (
     comparison_csv,
     comparison_pdf,
     has_imports,
+    load_cached_comparison,
     store_report_files,
 )
 from .koinly_reconcile import load_tolerance, save_tolerance
@@ -178,6 +179,10 @@ def _compare(handler: Any, desk: Any) -> None:
     if not imported:
         render(None)
         return
+    cached = load_cached_comparison(desk, year)
+    if cached is not None:
+        render(cached)
+        return
     calc_jobs.serve(
         handler,
         desk,
@@ -219,7 +224,30 @@ def _compare_file(handler: Any, desk: Any, fmt: str) -> None:
     year = _year(handler)
     if not has_imports(desk.root, year):
         raise DeskError("Import a Koinly report before exporting the comparison.")
-    board = compare_desk(desk, year)
+    cached = load_cached_comparison(desk, year)
+    if cached is not None:
+        _send_comparison(handler, cached, year, fmt)
+        return
+    if calc_jobs.heavy_ledger(desk.root):
+
+        def render(board: Any) -> None:
+            _send_comparison(handler, board, year, fmt)
+
+        calc_jobs.serve(
+            handler,
+            desk,
+            "compare",
+            year,
+            lambda: compare_desk(desk, year),
+            render,
+            title="Koinly comparison",
+            section="reports",
+        )
+        return
+    _send_comparison(handler, compare_desk(desk, year), year, fmt)
+
+
+def _send_comparison(handler: Any, board: Any, year: int, fmt: str) -> None:
     if fmt == "pdf":
         body = comparison_pdf(board)
         content = _TYPES["pdf"]

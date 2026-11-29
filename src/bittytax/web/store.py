@@ -60,7 +60,8 @@ class Desk:  # pylint: disable=too-many-public-methods
         self._ledger_cache: Optional[Tuple[int, List[Dict[str, Any]]]] = None
         self._facts_cache: Optional[Tuple[Tuple[int, ...], Dict[str, Dict[str, str]]]] = None
         self._digest_cache: Dict[str, Tuple[int, str]] = {}
-        self.note_progress: Optional[Callable[[str], None]] = None
+        self._reports: Dict[Tuple[int, str], Dict[str, Any]] = {}
+        self.note_progress: Optional[Callable[..., None]] = None
         self.root.mkdir(parents=True, exist_ok=True)
         self.raw_dir.mkdir(parents=True, exist_ok=True)
 
@@ -475,12 +476,19 @@ class Desk:  # pylint: disable=too-many-public-methods
             source = _confirmed_rules(self.root, base, tax_year)
             digest = self._digest_of(source)
         cache = self.root / "report-cache" / f"{tax_year}-{digest}.json"
+        remembered = self._reports.get((tax_year, digest))
+        if remembered is not None:
+            return remembered
         if cache.is_file():
-            return json.loads(cache.read_text(encoding="utf-8"))
+            return self._remember(tax_year, digest, json.loads(cache.read_text(encoding="utf-8")))
         self._progress("Calculating the tax year")
         with self._calc_lock:
+            remembered = self._reports.get((tax_year, digest))
+            if remembered is not None:
+                return remembered
             if cache.is_file():
-                return json.loads(cache.read_text(encoding="utf-8"))
+                loaded = json.loads(cache.read_text(encoding="utf-8"))
+                return self._remember(tax_year, digest, loaded)
             return self._fill_reports(base, source, digest, tax_year, known)
 
     def _fill_reports(
@@ -505,8 +513,19 @@ class Desk:  # pylint: disable=too-many-public-methods
             folder.mkdir(parents=True, exist_ok=True)
             for year, packed in reports.items():
                 _write_json(folder / f"{year}-{digest}.json", packed)
+                self._remember(year, digest, packed)
+        remembered = self._reports.get((tax_year, digest))
+        if remembered is not None:
+            return remembered
         stored = self.root / "report-cache" / f"{tax_year}-{digest}.json"
-        return json.loads(stored.read_text(encoding="utf-8"))
+        return self._remember(tax_year, digest, json.loads(stored.read_text(encoding="utf-8")))
+
+    def _remember(self, year: int, digest: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        self._reports.pop((year, digest), None)
+        self._reports[(year, digest)] = payload
+        while len(self._reports) > 24:
+            self._reports.pop(next(iter(self._reports)))
+        return payload
 
     def _digest_of(self, path: Path) -> str:
         stamp = _file_stamp(path)
@@ -518,9 +537,9 @@ class Desk:  # pylint: disable=too-many-public-methods
         return digest
 
     def _progress(self, message: str) -> None:
-        note = self.note_progress
-        if note is not None:
-            note(message)
+        from .progress import emit_progress  # pylint: disable=import-outside-toplevel
+
+        emit_progress(self, message)
 
     def _tax_source_unlocked(self) -> Path:
         """Calculator file. A confirmed DeFi tag can change a type. An unconfirmed tag cannot."""

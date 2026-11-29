@@ -7,10 +7,12 @@
 {% block body %}
     <h1>Calculating</h1>
     <p class="lede">{{ progress.phase }}</p>
+    <p class="status progress">
+        {{ progress.elapsed }}{% if progress.percent is not none %} · {{ progress.percent }}%{% endif %}
+    </p>
     {% if progress.error %}
         <p class="warn">{{ progress.error }}</p>
     {% else %}
-        <p class="status progress">Working</p>
         <p class="fine">This page reloads on its own. Other pages stay available.</p>
     {% endif %}
 {% endblock %}

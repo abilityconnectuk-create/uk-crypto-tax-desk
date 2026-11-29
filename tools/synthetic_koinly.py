@@ -11,7 +11,7 @@ from __future__ import annotations
 import csv
 import io
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Dict, List, Sequence, Tuple
 
 HEADER: Tuple[str, ...] = (
@@ -76,7 +76,8 @@ def build_rows(row_count: int) -> List[List[str]]:
     rows: List[List[str]] = []
     cursor = 0
     while len(rows) < row_count:
-        when = START + timedelta(seconds=(cursor * span) // max(row_count, 1))
+        # Space by rows written, so a transfer's extra line does not end the span early.
+        when = START + timedelta(seconds=(len(rows) * span) // max(row_count, 1))
         kind = cursor % 20
         if kind < 9:
             rows.append(_trade(cursor, when))
@@ -100,6 +101,58 @@ def chunk_files(rows: Sequence[Sequence[str]], file_count: int) -> List[Tuple[st
         name = f"synthetic-koinly-{index + 1}.csv"
         files.append((name, render(rows[begin:end])))
     return files
+
+
+def koinly_report_files(row_count: int = 100_000) -> Dict[int, Dict[str, bytes]]:
+    """Capital gains, income and other gains CSVs for the tax years in ``row_count`` rows.
+
+    The figures are made up. They are not a tax return.
+    """
+    return reports_for_rows(build_rows(row_count))
+
+
+def reports_for_rows(rows: Sequence[Sequence[str]]) -> Dict[int, Dict[str, bytes]]:
+    """Group made-up transaction rows into Koinly report exports, one year at a time."""
+    grouped: Dict[int, Dict[str, List[List[str]]]] = {}
+    for row in rows:
+        when = datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S")
+        year = tax_year_ending(when)
+        bucket = grouped.setdefault(year, {"capital_gains": [], "income": [], "other_gains": []})
+        _add_report_row(bucket, row, when)
+    packed: Dict[int, Dict[str, bytes]] = {}
+    for year, bucket in sorted(grouped.items()):
+        if not any(bucket.values()):
+            continue
+        packed[year] = {
+            "capital_gains": _csv(
+                (
+                    "Date",
+                    "Asset",
+                    "Quantity",
+                    "Cost (USD)",
+                    "Proceeds (USD)",
+                    "Gain (USD)",
+                    "Description",
+                ),
+                bucket["capital_gains"],
+            ),
+            "income": _csv(
+                ("Date", "Asset", "Tag", "Amount (USD)", "Description"),
+                bucket["income"],
+            ),
+            "other_gains": _csv(
+                ("Date", "Asset", "Type", "Gain (USD)", "Description"),
+                bucket["other_gains"],
+            ),
+        }
+    return packed
+
+
+def tax_year_ending(when: datetime) -> int:
+    """UK tax year number, the year in which 5 April falls."""
+    if (when.month, when.day) >= (4, 6):
+        return when.year + 1
+    return when.year
 
 
 def render(rows: Sequence[Sequence[str]]) -> bytes:
@@ -286,6 +339,45 @@ def _amount(value: Decimal) -> str:
     if value == 0:
         return ""
     return f"{value:.8f}".rstrip("0").rstrip(".")
+
+
+def _add_report_row(bucket: Dict[str, List[List[str]]], row: Sequence[str], when: datetime) -> None:
+    """Turn one transaction into a report line. Fees stay out of the three exports."""
+    kind = row[1]
+    tag = row[2]
+    day = when.date().isoformat()
+    if kind == "exchange":
+        asset = row[5]
+        quantity = row[4]
+        proceeds = row[14] or "0.00"
+        gain = _gain_text(proceeds)
+        bucket["capital_gains"].append(
+            [day, asset, quantity, "0.00", proceeds, gain, "sample trade"]
+        )
+        ident = row[18].rsplit("-", 1)[-1]
+        if ident.isdigit() and int(ident) % 25 == 0:
+            bucket["other_gains"].append([day, asset, "futures", gain, "futures sample"])
+        return
+    if tag == "Reward":
+        amount = row[14] or "1.00"
+        bucket["income"].append([day, row[9], "staking", amount, "sample income"])
+
+
+def _gain_text(proceeds: str) -> str:
+    try:
+        amount = Decimal(proceeds)
+    except InvalidOperation:
+        return "0.00"
+    return f"{(amount / Decimal(5)):.2f}"
+
+
+def _csv(header: Sequence[str], rows: Sequence[Sequence[str]]) -> bytes:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(header)
+    for row in rows:
+        writer.writerow(row)
+    return buffer.getvalue().encode("utf-8")
 
 
 def _pounds(asset: str, quantity: Decimal, when: datetime) -> str:

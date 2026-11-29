@@ -86,21 +86,37 @@ def formats_for(slug: str) -> Tuple[str, ...]:
     return ()
 
 
-def load_bundle(desk: Any, start: date, end: date, year: int) -> Dict[str, Any]:
-    """Rows and calculator output that fall inside the period."""
-    rows = [row for row in desk.all_rows() if _row_in(row, start, end)]
+def load_bundle(
+    desk: Any,
+    start: date,
+    end: date,
+    year: int,
+    report: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Rows and calculator output that fall inside the period.
+
+    ``report`` is the calculator output already loaded for ``year``. The other
+    years in a custom period are still read from the desk.
+    """
+    everything = desk.all_rows()
+    rows = [row for row in everything if _row_in(row, start, end)]
+    supplied: Dict[int, Mapping[str, Any]] = {}
+    if isinstance(report, dict):
+        supplied[year] = report
     disposals: List[Mapping[str, Any]] = []
     income_rows: List[Mapping[str, Any]] = []
     pools: Dict[str, Any] = {}
     for ending in _years_touched(start, end):
-        report = _safe_report(desk, ending)
-        if report is None:
+        found = supplied.get(ending)
+        if found is None:
+            found = _safe_report(desk, ending)
+        if found is None:
             continue
-        disposals.extend(_kept(report.get("disposals") or [], start, end))
-        income = report.get("income") or {}
+        disposals.extend(_kept(found.get("disposals") or [], start, end))
+        income = found.get("income") or {}
         income_rows.extend(_kept(income.get("rows") or [], start, end))
         if ending == year:
-            pools = dict(report.get("pools") or {})
+            pools = dict(found.get("pools") or {})
     return {
         "rows": rows,
         "disposals": [row for row in disposals if not _lost_disposal(row)],
@@ -109,7 +125,7 @@ def load_bundle(desk: Any, start: date, end: date, year: int) -> Dict[str, Any]:
         "start": start,
         "end": end,
         "year": year,
-        "all_rows": list(desk.all_rows()),
+        "all_rows": everything,
     }
 
 

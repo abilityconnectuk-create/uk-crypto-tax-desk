@@ -77,6 +77,43 @@ def test_ready_page_answers_while_the_year_is_calculating(tmp_path: Path, monkey
         httpd.server_close()
 
 
+def test_each_year_keeps_its_own_step(tmp_path: Path, monkeypatch: Any) -> None:
+    """Years run one at a time, and a waiting year does not show the other year's step."""
+    monkeypatch.setattr(calc_jobs, "heavy_ledger", lambda _root: True)
+    monkeypatch.setattr(calc_jobs, "fingerprint", lambda _root: "same")
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow() -> dict:
+        started.set()
+        release.wait(5)
+        return {"label": "first"}
+
+    def later() -> dict:
+        return {"label": "second"}
+
+    desk = type("Desk", (), {"root": tmp_path})()
+    try:
+        # pylint: disable=protected-access
+        first = calc_jobs._start(desk, "ready", 2025, "same", slow)
+        assert started.wait(2)
+        second = calc_jobs._start(desk, "ready", 2026, "same", later)
+        assert second.view()["phase"] == "Waiting for another year"
+        first.set_phase("Calculating the tax year", 15)
+        assert first.view()["phase"] == "Calculating the tax year"
+        assert first.view()["percent"] == 15
+        assert second.view()["phase"] == "Waiting for another year"
+        assert "sec" in first.view()["elapsed"] or "min" in first.view()["elapsed"]
+        release.set()
+        for _ in range(50):
+            if second.view()["done"]:
+                break
+            time.sleep(0.05)
+        assert second.view()["result"] == {"label": "second"}
+    finally:
+        release.set()
+
+
 def test_quiet_server_ignores_a_closed_pipe(monkeypatch: Any) -> None:
     monkeypatch.setattr(
         calc_jobs.sys,

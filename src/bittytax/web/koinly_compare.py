@@ -5,8 +5,11 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import re
+import threading
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -53,6 +56,11 @@ _PRICE = "missing price"
 _COST = "missing cost"
 _REVIEW = "unreviewed row"
 _FX = "FX difference"
+_KIND_WORDS = ("lost", "stolen", "gift", "donation")
+_REVIEW_WORDS = ("unreviewed", "needs-review", "needs review")
+_REVIEW_STATUS = {"no", "unreviewed", "needs-review", "needs review"}
+_LOCKS: Dict[str, threading.Lock] = {}
+_LOCK_GUARD = threading.Lock()
 
 
 def store_report_files(root: Path, year: int, files: Mapping[str, bytes]) -> List[str]:
@@ -94,46 +102,44 @@ def accept_difference(root: Path, year: int, row_id: str, note: str, when: datet
     write_json(root / _ACCEPTED, loaded)
 
 
-def compare_desk(desk: Any, year: int, tolerance: Optional[Decimal] = None) -> Dict[str, Any]:
+def compare_desk(
+    desk: Any,
+    year: int,
+    tolerance: Optional[Decimal] = None,
+    bundle: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
     """Line the desk up with the imported Koinly reports for one tax year."""
-    band = load_tolerance(desk.root) if tolerance is None else tolerance
-    if band < 0:
-        band = Decimal(0)
-    start = config.get_tax_year_start(year)
-    end = config.get_tax_year_end(year)
-    bundle = load_bundle(desk, start, end, year)
-    rates = usd_gbp_rates(desk.root)
-    accepted = _accepted(desk.root, year)
-    koinly = _load_koinly(desk.root, year, rates, end)
-    sections = []
-    flat: List[Dict[str, Any]] = []
-    for slug, title, field in _REPORTS:
-        rows = _align(slug, title, field, bundle, koinly, rates, band, accepted)
-        sections.append({"slug": slug, "title": title, "rows": rows})
-        flat.extend(rows)
-    totals = _totals(bundle, koinly, year, band, accepted, sections)
-    unexplained = [row for row in flat if _blocks(row)]
-    unexplained += [row for row in totals if _blocks(row)]
-    return {
-        "tax_year": year,
-        "label": config.format_tax_year(year),
-        "banner": BANNER,
-        "notes": note_list(year),
-        "tolerance": pence(band),
-        "sections": sections,
-        "rows": flat,
-        "totals": totals,
-        "unexplained": len(unexplained),
-        "ready": not unexplained,
-        "imported": sorted(koinly["files"]),
-    }
+    band = _band(desk, tolerance)
+    key = _comparison_key(desk.root, year, band)
+    cached = _read_comparison(desk.root, key)
+    if cached is not None:
+        return cached
+    with _comparison_lock(key):
+        cached = _read_comparison(desk.root, key)
+        if cached is not None:
+            return cached
+        board = _compare_fresh(desk, year, band, bundle)
+        _write_comparison(desk.root, key, year, board)
+        return board
 
 
-def open_differences(desk: Any, year: int, tolerance: Decimal) -> List[Dict[str, str]]:
+def load_cached_comparison(
+    desk: Any, year: int, tolerance: Optional[Decimal] = None
+) -> Optional[Dict[str, Any]]:
+    """The stored comparison, when this ledger and these reports are unchanged."""
+    return _read_comparison(desk.root, _comparison_key(desk.root, year, _band(desk, tolerance)))
+
+
+def open_differences(
+    desk: Any,
+    year: int,
+    tolerance: Decimal,
+    bundle: Optional[Mapping[str, Any]] = None,
+) -> List[Dict[str, str]]:
     """Differences that still stop the year being ready to file."""
     if not has_imports(desk.root, year):
         return []
-    board = compare_desk(desk, year, tolerance)
+    board = compare_desk(desk, year, tolerance, bundle)
     found = []
     for row in board["rows"]:
         if not _blocks(row):
@@ -149,6 +155,142 @@ def open_differences(desk: Any, year: int, tolerance: Decimal) -> List[Dict[str,
             continue
         found.append({"name": str(row["name"]), "detail": _detail(row)})
     return found
+
+
+def _compare_fresh(
+    desk: Any, year: int, band: Decimal, bundle: Optional[Mapping[str, Any]]
+) -> Dict[str, Any]:
+    start = config.get_tax_year_start(year)
+    end = config.get_tax_year_end(year)
+    if bundle is None:
+        bundle = load_bundle(desk, start, end, year)
+    _note(desk, "Comparing the Koinly reports", 60)
+    rates = usd_gbp_rates(desk.root)
+    accepted = _accepted(desk.root, year)
+    koinly = _load_koinly(desk.root, year, rates, end)
+    hints = _hints_for(list(bundle.get("rows") or []))
+    prepared = []
+    total = 0
+    for slug, title, _field in _REPORTS:
+        desk_rows = _desk_rows(slug, bundle)
+        other_rows = list(koinly.get(slug) or [])
+        prepared.append((slug, title, desk_rows, other_rows))
+        total += len(desk_rows) + len(other_rows)
+    sections = []
+    flat: List[Dict[str, Any]] = []
+    done = 0
+    for slug, title, desk_rows, other_rows in prepared:
+        rows, done = _align(
+            slug,
+            title,
+            bundle,
+            desk_rows,
+            other_rows,
+            rates,
+            band,
+            accepted,
+            hints,
+            done,
+            total,
+            desk,
+        )
+        sections.append({"slug": slug, "title": title, "rows": rows})
+        flat.extend(rows)
+    totals = _totals(bundle, koinly, year, band, accepted, sections)
+    unexplained = [row for row in flat if _blocks(row)]
+    unexplained += [row for row in totals if _blocks(row)]
+    _note(desk, "Compared the Koinly reports", 92)
+    return {
+        "tax_year": year,
+        "label": config.format_tax_year(year),
+        "banner": BANNER,
+        "notes": note_list(year),
+        "tolerance": pence(band),
+        "sections": sections,
+        "rows": flat,
+        "totals": totals,
+        "unexplained": len(unexplained),
+        "ready": not unexplained,
+        "imported": sorted(koinly["files"]),
+    }
+
+
+def _band(desk: Any, tolerance: Optional[Decimal]) -> Decimal:
+    band = load_tolerance(desk.root) if tolerance is None else tolerance
+    if band < 0:
+        return Decimal(0)
+    return band
+
+
+def _comparison_key(root: Path, year: int, band: Decimal) -> str:
+    """Ledger fingerprint plus the Koinly report files for this year."""
+    from .progress import fingerprint as desk_fingerprint  # pylint: disable=import-outside-toplevel
+
+    text = f"{desk_fingerprint(root)}|{_report_stamp(root, year)}|{pence(band)}"
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _report_stamp(root: Path, year: int) -> str:
+    lines = []
+    folder = root / "koinly-reports" / str(year)
+    if folder.is_dir():
+        for path in sorted(folder.iterdir()):
+            if path.is_file():
+                lines.append(_stamp(path))
+    accepted = root / _ACCEPTED
+    if accepted.is_file():
+        lines.append(_stamp(accepted))
+    return "|".join(lines)
+
+
+def _stamp(path: Path) -> str:
+    try:
+        stat = path.stat()
+    except OSError:
+        return f"{path.name}:missing"
+    return f"{path.name}:{stat.st_mtime_ns}:{stat.st_size}"
+
+
+def _comparison_lock(key: str) -> threading.Lock:
+    with _LOCK_GUARD:
+        lock = _LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _LOCKS[key] = lock
+        return lock
+
+
+def _cache_file(root: Path, key: str) -> Path:
+    return root / "calc-cache" / f"koinly-{key}.json"
+
+
+def _read_comparison(root: Path, key: str) -> Optional[Dict[str, Any]]:
+    path = _cache_file(root, key)
+    if not path.is_file():
+        return None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(loaded, dict) or loaded.get("key") != key:
+        return None
+    payload = loaded.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    return payload
+
+
+def _write_comparison(root: Path, key: str, year: int, board: Mapping[str, Any]) -> None:
+    path = _cache_file(root, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps({"key": key, "year": year, "payload": board}, sort_keys=True)
+    write_bytes(path, (body + "\n").encode("utf-8"))
+
+
+def _note(desk: Any, message: str, percent: Optional[int] = None) -> None:
+    from .progress import emit_progress  # pylint: disable=import-outside-toplevel
+
+    emit_progress(desk, message, percent)
 
 
 def comparison_csv(board: Mapping[str, Any]) -> str:
@@ -206,37 +348,63 @@ def comparison_pdf(board: Mapping[str, Any]) -> bytes:
     return render_pdf(lines)
 
 
-def _align(
+def _align(  # pylint: disable=too-many-arguments
     slug: str,
     title: str,
-    _field: str,
     bundle: Mapping[str, Any],
-    koinly: Mapping[str, Any],
+    desk_rows: Sequence[Mapping[str, Any]],
+    other_rows: Sequence[Mapping[str, Any]],
     rates: Mapping[str, Decimal],
     tolerance: Decimal,
     accepted: Mapping[str, Mapping[str, str]],
-) -> List[Dict[str, Any]]:
-    desk_rows = _desk_rows(slug, bundle)
-    other_rows = list(koinly.get(slug) or [])
+    hints: Optional["_Hints"],
+    done: int,
+    total: int,
+    desk: Any,
+) -> Tuple[List[Dict[str, Any]], int]:
     used: Set[int] = set()
     found: List[Dict[str, Any]] = []
-    for index, desk_row in enumerate(desk_rows):
-        match = _find(desk_row, other_rows, used)
-        ident = _ident(slug, desk_row, index, "desk")
+    index = _index_others(other_rows)
+    step = max(total // 20, 1)
+
+    def tick() -> None:
+        nonlocal done
+        done += 1
+        if done % step == 0 and total:
+            percent = 60 + (30 * done // total)
+            _note(desk, f"Comparing {title}", percent)
+
+    for row_index, desk_row in enumerate(desk_rows):
+        match = _find(desk_row, other_rows, used, index)
+        ident = _ident(slug, desk_row, row_index, "desk")
         if match is None:
-            found.append(_sided(title, ident, desk_row, None, tolerance, rates, accepted, bundle))
+            found.append(
+                _sided(title, ident, desk_row, None, tolerance, rates, accepted, bundle, hints)
+            )
+        else:
+            used.add(match)
+            ident = _ident(slug, desk_row, row_index, "both")
+            found.append(
+                _sided(
+                    title,
+                    ident,
+                    desk_row,
+                    other_rows[match],
+                    tolerance,
+                    rates,
+                    accepted,
+                    bundle,
+                    hints,
+                )
+            )
+        tick()
+    for row_index, other in enumerate(other_rows):
+        if row_index in used:
             continue
-        used.add(match)
-        ident = _ident(slug, desk_row, index, "both")
-        found.append(
-            _sided(title, ident, desk_row, other_rows[match], tolerance, rates, accepted, bundle)
-        )
-    for index, other in enumerate(other_rows):
-        if index in used:
-            continue
-        ident = _ident(slug, other, index, "koinly")
-        found.append(_sided(title, ident, None, other, tolerance, rates, accepted, bundle))
-    return found
+        ident = _ident(slug, other, row_index, "koinly")
+        found.append(_sided(title, ident, None, other, tolerance, rates, accepted, bundle, hints))
+        tick()
+    return found, done
 
 
 def _sided(
@@ -248,6 +416,7 @@ def _sided(
     rates: Mapping[str, Decimal],
     accepted: Mapping[str, Mapping[str, str]],
     bundle: Mapping[str, Any],
+    hints: Optional["_Hints"],
 ) -> Dict[str, Any]:
     desk_value = money(desk_row.get("value")) if desk_row else None
     has_gbp = other is not None and other.get("gbp") not in (None, "")
@@ -258,7 +427,16 @@ def _sided(
     reason = ""
     if status != "matched":
         reason = _reason(
-            title, desk_row, other, bundle, desk_value or Decimal(0), usd, rate, rates, tolerance
+            title,
+            desk_row,
+            other,
+            bundle,
+            desk_value or Decimal(0),
+            usd,
+            rate,
+            rates,
+            tolerance,
+            hints,
         )
     saved = accepted.get(ident) or {}
     source = desk_row or other or {}
@@ -311,27 +489,32 @@ def _reason(
     rate: str,
     rates: Mapping[str, Decimal],
     tolerance: Decimal,
+    hints: Optional["_Hints"] = None,
 ) -> str:
     text = _blob(desk_row) + " " + _blob(other)
     folded = text.casefold()
     reason = ""
-    if "lost" in folded or "stolen" in folded or _context_kind(other, bundle, {"lost", "stolen"}):
+    if (
+        "lost" in folded
+        or "stolen" in folded
+        or _context_kind(other, bundle, {"lost", "stolen"}, hints)
+    ):
         reason = _LOST
     elif (
         "gift" in folded
         or "donation" in folded
-        or _context_kind(other, bundle, {"gift", "donation"})
+        or _context_kind(other, bundle, {"gift", "donation"}, hints)
     ):
         reason = _GIFT
     elif "cashback" in folded:
         reason = _CASHBACK
-    elif title == "Capital gains" and _merged(desk_row, other, bundle):
+    elif title == "Capital gains" and _merged(desk_row, other, bundle, hints):
         reason = _MERGED
     elif _missing_price(desk_row, other, rate):
         reason = _PRICE
     elif _missing_cost(desk_row, other):
         reason = _COST
-    elif _unreviewed(desk_row, other, bundle):
+    elif _unreviewed(desk_row, other, bundle, hints):
         reason = _REVIEW
     elif _fx_gap(desk_gbp, usd, rate, other, rates, tolerance):
         reason = _FX
@@ -342,12 +525,15 @@ def _merged(
     desk_row: Optional[Mapping[str, Any]],
     other: Optional[Mapping[str, Any]],
     bundle: Mapping[str, Any],
+    hints: Optional["_Hints"] = None,
 ) -> bool:
     text = (_blob(desk_row) + " " + _blob(other)).casefold()
     if any(word in text for word in ("future", "other gain", "derivative", "misc income")):
         return True
     asset = str((other or desk_row or {}).get("asset") or "").casefold()
     day = str((other or desk_row or {}).get("date") or "")[:10]
+    if hints is not None:
+        return hints.has_merged(asset, day)
     for row in bundle.get("rows") or []:
         if bucket_name(row) != "other":
             continue
@@ -373,11 +559,16 @@ def bucket_name(row: Mapping[str, Any]) -> str:
 
 
 def _context_kind(
-    other: Optional[Mapping[str, Any]], bundle: Mapping[str, Any], kinds: Set[str]
+    other: Optional[Mapping[str, Any]],
+    bundle: Mapping[str, Any],
+    kinds: Set[str],
+    hints: Optional["_Hints"] = None,
 ) -> bool:
     if other is None:
         return False
     asset = str(other.get("asset") or "").casefold()
+    if hints is not None:
+        return hints.has_kind(asset, kinds)
     for row in bundle.get("rows") or []:
         text = _blob(row).casefold()
         if asset and asset not in text:
@@ -420,6 +611,7 @@ def _unreviewed(
     desk_row: Optional[Mapping[str, Any]],
     other: Optional[Mapping[str, Any]],
     bundle: Mapping[str, Any],
+    hints: Optional["_Hints"] = None,
 ) -> bool:
     text = (_blob(desk_row) + " " + _blob(other)).casefold()
     if "unreviewed" in text or "needs-review" in text or "needs review" in text:
@@ -428,10 +620,12 @@ def _unreviewed(
         if row is None:
             continue
         status = str(row.get("status") or "").casefold()
-        if status in {"no", "unreviewed", "needs-review", "needs review"}:
+        if status in _REVIEW_STATUS:
             return True
     asset = str((desk_row or other or {}).get("asset") or "").casefold()
     day = str((desk_row or other or {}).get("date") or "")[:10]
+    if hints is not None:
+        return hints.has_review(asset, day)
     for row in bundle.get("rows") or []:
         blob = " ".join(
             str(row.get(key) or "")
@@ -776,6 +970,30 @@ def _convert(
 
 
 def _find(
+    desk_row: Mapping[str, Any],
+    others: Sequence[Mapping[str, Any]],
+    used: Set[int],
+    index: Optional[Dict[str, Any]],
+) -> Optional[int]:
+    """First unused Koinly row with the same asset and day. Blank asset or day stays open."""
+    asset = str(desk_row.get("asset") or "").casefold()
+    day = str(desk_row.get("date") or "")[:10]
+    if not index or not asset:
+        return _find_scan(desk_row, others, used)
+    if day:
+        key = (asset, day)
+        ids = index["merged"].get(key)
+        if ids is None:
+            ids = _merge_ids(
+                index["by_asset_day"].get((asset, day), []),
+                index["by_asset_day"].get((asset, ""), []),
+            )
+            index["merged"][key] = ids
+        return _first_unused(ids, used, index["cursors"], key)
+    return _first_unused(index["by_asset"].get(asset, []), used, index["cursors"], ("", asset))
+
+
+def _find_scan(
     desk_row: Mapping[str, Any], others: Sequence[Mapping[str, Any]], used: Set[int]
 ) -> Optional[int]:
     asset = str(desk_row.get("asset") or "").casefold()
@@ -790,6 +1008,140 @@ def _find(
             continue
         return index
     return None
+
+
+def _index_others(others: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Koinly rows grouped by asset and day, in their original order."""
+    if not others:
+        return None
+    by_asset_day: Dict[Tuple[str, str], List[int]] = {}
+    by_asset: Dict[str, List[int]] = {}
+    for index, other in enumerate(others):
+        asset = str(other.get("asset") or "").casefold()
+        day = str(other.get("date") or "")[:10]
+        if not asset:
+            continue
+        by_asset.setdefault(asset, []).append(index)
+        by_asset_day.setdefault((asset, day), []).append(index)
+    return {
+        "by_asset_day": by_asset_day,
+        "by_asset": by_asset,
+        "merged": {},
+        "cursors": {},
+    }
+
+
+def _merge_ids(left: Sequence[int], right: Sequence[int]) -> List[int]:
+    merged: List[int] = []
+    left_at = 0
+    right_at = 0
+    while left_at < len(left) and right_at < len(right):
+        if left[left_at] < right[right_at]:
+            merged.append(left[left_at])
+            left_at += 1
+        else:
+            merged.append(right[right_at])
+            right_at += 1
+    merged.extend(left[left_at:])
+    merged.extend(right[right_at:])
+    return merged
+
+
+def _first_unused(
+    ids: Sequence[int], used: Set[int], cursors: Dict[Any, int], key: Any
+) -> Optional[int]:
+    start = cursors.get(key, 0)
+    while start < len(ids) and ids[start] in used:
+        start += 1
+    cursors[key] = start
+    if start >= len(ids):
+        return None
+    return ids[start]
+
+
+def _hints_for(rows: Sequence[Mapping[str, Any]]) -> "_Hints":
+    return _Hints(rows)
+
+
+class _Hints:
+    """Ledger rows grouped once, so each difference does not read the whole year."""
+
+    def __init__(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        self.context: List[Tuple[str, Tuple[str, ...]]] = []
+        self.merged_by_day: Dict[str, List[str]] = {}
+        self.merged_all: List[str] = []
+        self.review_by_day: Dict[str, List[str]] = {}
+        self.review_all: List[str] = []
+        for row in rows:
+            self._add(row)
+
+    def _add(self, row: Mapping[str, Any]) -> None:
+        text = _blob(row).casefold()
+        present = tuple(word for word in _KIND_WORDS if word in text)
+        if present:
+            self.context.append((text, present))
+        review_blob = _review_blob(row)
+        day = str(row.get("date") or row.get("timestamp") or "")[:10]
+        if _row_needs_review(row, review_blob):
+            self.review_all.append(review_blob)
+            self.review_by_day.setdefault(day, []).append(review_blob)
+        if bucket_name(row) == "other":
+            merged = _merged_blob(row)
+            self.merged_all.append(merged)
+            self.merged_by_day.setdefault(day, []).append(merged)
+
+    def has_kind(self, asset: str, kinds: Set[str]) -> bool:
+        for text, present in self.context:
+            if not any(kind in kinds for kind in present):
+                continue
+            if asset and asset not in text:
+                continue
+            return True
+        return False
+
+    def has_merged(self, asset: str, day: str) -> bool:
+        blobs = self._on_day(self.merged_by_day, self.merged_all, day)
+        for blob in blobs:
+            if asset and asset not in blob:
+                continue
+            return True
+        return False
+
+    def has_review(self, asset: str, day: str) -> bool:
+        blobs = self._on_day(self.review_by_day, self.review_all, day)
+        for blob in blobs:
+            if asset and asset not in blob:
+                continue
+            return True
+        return False
+
+    @staticmethod
+    def _on_day(
+        grouped: Mapping[str, Sequence[str]], everything: Sequence[str], day: str
+    ) -> Sequence[str]:
+        if not day:
+            return everything
+        return list(grouped.get(day, [])) + list(grouped.get("", []))
+
+
+def _review_blob(row: Mapping[str, Any]) -> str:
+    return " ".join(
+        str(row.get(key) or "")
+        for key in ("buy_asset", "sell_asset", "asset", "note", "type", "status")
+    ).casefold()
+
+
+def _merged_blob(row: Mapping[str, Any]) -> str:
+    return " ".join(
+        str(row.get(key) or "") for key in ("buy_asset", "sell_asset", "asset", "note", "type")
+    ).casefold()
+
+
+def _row_needs_review(row: Mapping[str, Any], blob: str) -> bool:
+    status = str(row.get("status") or "").casefold()
+    if status in _REVIEW_STATUS:
+        return True
+    return any(word in blob for word in _REVIEW_WORDS)
 
 
 def _blocks(row: Mapping[str, Any]) -> bool:

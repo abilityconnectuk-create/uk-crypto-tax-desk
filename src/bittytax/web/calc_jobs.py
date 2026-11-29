@@ -15,38 +15,57 @@ import json
 import os
 import sys
 import threading
+import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import DEFAULT_TAX_YEAR, filing
 from .errors import DeskError
 from .present import build_home
+from .progress import bind_progress, fingerprint
 
 _HEAVY_BYTES = 1_500_000
-_SKIP_DIRS = {"report-cache", "health-cache", "calc-cache", "backups"}
-_SKIP_FILES = {"effective-records.csv", "tax-records.csv"}
 _GUARD = threading.Lock()
 _JOBS: Dict[Tuple[str, str, int, str], "_Job"] = {}
+_QUEUE: List["_Job"] = []
+_RUNNER: Dict[str, Optional[threading.Thread]] = {"thread": None}
 _DISCONNECT = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 
 class _Job:
-    def __init__(self, key: Tuple[str, str, int, str]) -> None:
+    def __init__(
+        self,
+        key: Tuple[str, str, int, str],
+        desk: Any,
+        fp: str,
+        load: Callable[[], Any],
+        kind: str,
+        year: int,
+    ) -> None:
         self.key = key
-        self.phase = "Starting"
+        self.task = (desk, fp, load, kind, year)
+        self.phase = "Waiting for another year"
+        self.percent: Optional[int] = None
         self.error = ""
         self.done = False
         self.result: Any = None
+        self.queued_at = time.monotonic()
+        self.started_at: Optional[float] = None
         self._lock = threading.Lock()
 
-    def set_phase(self, phase: str) -> None:
+    def set_phase(self, phase: str, percent: Optional[int] = None) -> None:
         with self._lock:
             self.phase = phase
+            if percent is not None:
+                self.percent = max(0, min(100, int(percent)))
+            if self.started_at is None:
+                self.started_at = time.monotonic()
 
     def finish(self, result: Any, phase: str) -> None:
         with self._lock:
             self.result = result
             self.phase = phase
+            self.percent = 100
             self.done = True
 
     def fail(self, error: str) -> None:
@@ -55,9 +74,18 @@ class _Job:
             self.phase = "The calculation stopped."
             self.done = True
 
-    def view(self) -> Tuple[bool, str, str, Any]:
+    def view(self) -> Dict[str, Any]:
         with self._lock:
-            return self.done, self.phase, self.error, self.result
+            origin = self.queued_at if self.started_at is None else self.started_at
+            elapsed = max(0.0, time.monotonic() - origin)
+            return {
+                "done": self.done,
+                "phase": self.phase,
+                "error": self.error,
+                "result": self.result,
+                "elapsed": _format_elapsed(elapsed),
+                "percent": self.percent,
+            }
 
 
 def heavy_ledger(root: Path) -> bool:
@@ -71,25 +99,6 @@ def heavy_ledger(root: Path) -> bool:
     if not path.is_file():
         return False
     return path.stat().st_size >= _HEAVY_BYTES
-
-
-def fingerprint(root: Path) -> str:
-    """Stamp of the source files. Derived reports and caches are left out."""
-    lines = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [name for name in dirnames if name not in _SKIP_DIRS]
-        for name in filenames:
-            if name in _SKIP_FILES or name.startswith("tax-rules-") or name.endswith(".tmp"):
-                continue
-            path = Path(dirpath) / name
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            rel = path.relative_to(root).as_posix()
-            lines.append(f"{rel}:{stat.st_mtime_ns}:{stat.st_size}")
-    lines.sort()
-    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
 def nav_count(desk: Any) -> int:
@@ -221,11 +230,11 @@ def serve(
     if cached is not None:
         render(cached)
         return
-    _done, _phase, error, result = _job_for(desk, kind, year).view()
-    if error:
+    state = _job_for(desk, kind, year).view()
+    if state["error"]:
         _send_calculating(handler, title, section, year, _job_for(desk, kind, year))
         return
-    render(result)
+    render(state["result"])
 
 
 def _claim(
@@ -243,8 +252,8 @@ def _claim(
     if _read_store(desk.root, kind, year, fp) is not None:
         return False
     job = _start(desk, kind, year, fp, load)
-    done, _phase, error, result = job.view()
-    if done and error == "" and result is not None:
+    state = job.view()
+    if state["done"] and state["error"] == "" and state["result"] is not None:
         return False
     _send_calculating(handler, title, section, year, job)
     return True
@@ -273,22 +282,41 @@ def _start(desk: Any, kind: str, year: int, fp: str, load: Callable[[], Any]) ->
     with _GUARD:
         job = _JOBS.get(key)
         if job is None:
-            job = _Job(key)
+            job = _Job(key, desk, fp, load, kind, year)
             _JOBS[key] = job
-            threading.Thread(
-                target=_execute, args=(desk, job, fp, load, kind, year), daemon=True
-            ).start()
+            _QUEUE.append(job)
+        _ensure_worker()
         return job
 
 
-def _execute(desk: Any, job: _Job, fp: str, load: Callable[[], Any], kind: str, year: int) -> None:
-    def note(message: str) -> None:
-        job.set_phase(message)
+def _ensure_worker() -> None:
+    """One calculation at a time. The caller already holds ``_GUARD``."""
+    thread = _RUNNER["thread"]
+    if thread is not None and thread.is_alive():
+        return
+    started = threading.Thread(target=_worker, name="desk-calc", daemon=True)
+    _RUNNER["thread"] = started
+    started.start()
 
-    previous = getattr(desk, "note_progress", None)
-    desk.note_progress = note
+
+def _worker() -> None:
+    while True:
+        with _GUARD:
+            if not _QUEUE:
+                _RUNNER["thread"] = None
+                return
+            job = _QUEUE.pop(0)
+        _execute(job)
+
+
+def _execute(job: _Job) -> None:
+    def note(message: str, percent: Optional[int] = None) -> None:
+        job.set_phase(message, percent)
+
+    bind_progress(note)
     try:
         note("Starting")
+        desk, fp, load, kind, year = job.task
         result = load()
         if fingerprint(desk.root) != fp:
             job.set_phase("The ledger changed. Reload to start again.")
@@ -301,8 +329,7 @@ def _execute(desk: Any, job: _Job, fp: str, load: Callable[[], Any], kind: str, 
     except Exception as exc:  # pylint: disable=broad-except
         job.fail(str(exc))
     finally:
-        if getattr(desk, "note_progress", None) is note:
-            desk.note_progress = previous
+        bind_progress(None)
 
 
 def _send_calculating(handler: Any, title: str, section: str, year: int, job: _Job) -> None:
@@ -310,15 +337,31 @@ def _send_calculating(handler: Any, title: str, section: str, year: int, job: _J
     if path.endswith(".csv") or path.endswith(".pdf"):
         handler._plain(200, "Still calculating. Reload this file in a moment.")
         return
-    _done, phase, error, _result = job.view()
+    state = job.view()
     handler._page(
         "calculating.html",
         title,
         section=section,
         tax_year=year,
         printable=False,
-        progress={"phase": phase, "error": error},
+        progress={
+            "phase": state["phase"],
+            "error": state["error"],
+            "elapsed": state["elapsed"],
+            "percent": state["percent"],
+        },
     )
+
+
+def _format_elapsed(seconds: float) -> str:
+    whole = int(seconds)
+    minutes, secs = divmod(whole, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours} h {minutes} min"
+    if minutes:
+        return f"{minutes} min {secs} sec"
+    return f"{secs} sec"
 
 
 def _cache_path(root: Path, kind: str, year: int, fp: str) -> Path:
