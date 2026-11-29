@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from .backup import backup_now
 from .errors import DeskError
 from .events import append_event
+from .koinly_csv import report_body
 from .rules import list_rule_years, load_rules
 from .tx_store import load_dust, save_dust
 
@@ -333,7 +334,7 @@ def convert_dated_amounts(text: str, rates: Mapping[str, Decimal]) -> Tuple[str,
     """Convert dated money columns. A row with no rate for its date is left as it is."""
     if not text.strip() or not rates:
         return text, 0
-    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    reader = csv.DictReader(io.StringIO(report_body(text)))
     if not reader.fieldnames:
         return text, 0
     count = 0

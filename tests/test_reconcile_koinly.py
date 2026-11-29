@@ -288,6 +288,35 @@ def test_net_gains_include_futures_with_margin(tmp_path: Path) -> None:
     assert "futures" in report["checks"]["Y3"]["definition"]
 
 
+def test_a_titled_capital_gains_file_still_counts(tmp_path: Path) -> None:
+    koinly = tmp_path / "koinly"
+    koinly.mkdir()
+    _write(koinly / "transaction_history.csv", [["Date", "Type", "Wallet"]])
+    _write(
+        koinly / "capital_gains.csv",
+        [
+            ["Capital gains report 2024 - 25"],
+            [],
+            ["Date Sold", "Asset", "Gain (GBP)"],
+            ["2024-09-01", "ETH", "100"],
+        ],
+    )
+    records = tmp_path / "records.csv"
+    _write(records, [["Type", "Wallet", "Timestamp", "Note"]])
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(
+        json.dumps({"pools": {}, "years": {"2025": {"capital_gains": "100", "margin_net": "0"}}}),
+        encoding="utf-8",
+    )
+    report = build_report(
+        koinly_dir=str(koinly),
+        records_path=str(records),
+        snapshot_path=str(snapshot),
+    )
+    assert "2025" not in report["checks"]["Y3"]["skipped_years"]
+    assert report["checks"]["Y3"]["passed"] is True
+
+
 def test_missing_cost_comes_from_indicator_or_blank_cost(tmp_path: Path) -> None:
     koinly = tmp_path / "koinly"
     koinly.mkdir()

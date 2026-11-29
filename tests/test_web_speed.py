@@ -57,20 +57,23 @@ def test_health_count_uses_the_cache(tmp_path: Path, monkeypatch: Any) -> None:
     desk = Desk(tmp_path)
     calls: List[int] = []
 
-    def _run(path: str, year: int) -> dict:
+    def _run(path: str, years: List[int]) -> dict:
         del path
-        calls.append(year)
+        calls.append(2026 if 2026 in years else years[0])
         return {
-            "missing_cost": [],
-            "integrity_ok": True,
-            "summary": {},
-            "income": {"amount": "0.00", "rows": []},
-            "holdings": [],
-            "disposals": [],
-            "label": "2025/26",
+            year: {
+                "missing_cost": [],
+                "integrity_ok": True,
+                "summary": {},
+                "income": {"amount": "0.00", "rows": []},
+                "holdings": [],
+                "disposals": [],
+                "label": "2025/26",
+            }
+            for year in years
         }
 
-    monkeypatch.setattr("bittytax.web.store.run_tax_year", _run)
+    monkeypatch.setattr("bittytax.web.store.run_tax_years", _run)
     (tmp_path / "ledger.json").write_text(
         json.dumps(
             {

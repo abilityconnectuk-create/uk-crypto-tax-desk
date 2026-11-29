@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote, urlparse
 import jinja2
 
 from ..report import ReportLog
-from . import DEFAULT_TAX_YEAR
+from . import DEFAULT_TAX_YEAR, calc_jobs
 from .accountant_pack import build_zip
 from .allocation_desk import claim_codes, link_manually, mark_negligible
 from .auth import (
@@ -54,7 +54,7 @@ from .events import append_event
 from .exchange_csv import accept_row, held_upload
 from .exchange_csv import review_items as exchange_review
 from .exchange_csv import show_comparison, staged_location
-from .filing import items_csv, readiness, save_threshold
+from .filing import save_threshold
 from .futures import save_toggle
 from .glossary import GLOSSARY
 from .identity import LOOPBACK, actor_for, trusted_tailscale_user
@@ -66,14 +66,7 @@ from .matching import apply_auto_matches, decide, match_view, save_settings
 from .pack import pack_context, pack_lines, render_pdf
 from .planning import hypothetical, plan_view
 from .portfolio_http import dispatch as portfolio_dispatch
-from .present import (
-    avatar_slot,
-    build_home,
-    guided_steps,
-    import_summary,
-    initials,
-    year_title,
-)
+from .present import avatar_slot, guided_steps, import_summary, initials, year_title
 from .prices import load_misses, missing_slots, price_transactions
 from .queues import save_gap, save_transfer_note
 from .reports_http import dispatch as reports_dispatch
@@ -164,6 +157,15 @@ def serve(root: Path, port: int, host: str = "127.0.0.1") -> None:
         httpd.server_close()
 
 
+class _QuietServer(ThreadingHTTPServer):
+    """A client that closes the connection is not a server fault."""
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if calc_jobs.disconnected():
+            return
+        super().handle_error(request, client_address)
+
+
 def bind_server(root: Path, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer:
     """Bind the desk. The host must be this computer, or a Tailscale address."""
     bind_host = canonical_bind_host(host)
@@ -172,7 +174,7 @@ def bind_server(root: Path, port: int, host: str = "127.0.0.1") -> ThreadingHTTP
     desk_auth = DeskAuth(root)
     handler = _handler_for(desk, desk_auth, bind_host)
     ThreadingHTTPServer.allow_reuse_address = True
-    return ThreadingHTTPServer((bind_host, port), handler)
+    return _QuietServer((bind_host, port), handler)
 
 
 class _Request:  # pylint: disable=too-few-public-methods
@@ -415,21 +417,16 @@ def _handler_for(  # pylint: disable=too-many-statements
         def _home(self) -> None:
             query = parse_qs(urlparse(self.path).query)
             raw_year = _field(query, "tax_year")
-            view = build_home(
+            calc_jobs.serve_home(
+                self,
                 desk,
                 _year(raw_year) if raw_year else 0,
                 _field(query, "range") or "all",
                 _field(query, "hq"),
                 _field(query, "hsort") or "value",
                 _field(query, "hdir") or "desc",
-                as_at=_field(query, "as_at"),
-            )
-            self._page(
-                "home.html",
-                "Home",
-                section="home",
-                view=view,
-                tax_year=view["tax_year"],
+                _field(query, "as_at"),
+                self.path,
             )
 
         def _update(self, error: str, message: str) -> None:
@@ -662,6 +659,8 @@ def _handler_for(  # pylint: disable=too-many-statements
 
         def _report(self, query: Mapping[str, List[str]]) -> None:
             year = _year(_field(query, "tax_year"))
+            if calc_jobs.defer_report(self, desk, year):
+                return
             report = None
             error = ""
             if desk.all_rows() or _field(query, "run") == "1":
@@ -903,31 +902,13 @@ def _handler_for(  # pylint: disable=too-many-statements
             self._plan("", result, form)
 
         def _ready(self, query: Mapping[str, List[str]]) -> None:
-            year = _year(_field(query, "tax_year"))
-            self._page(
-                "ready.html",
-                "Ready to file",
-                section="ready",
-                tax_year=year,
-                view=readiness(desk, year),
-                printable=False,
-            )
+            calc_jobs.serve_ready(self, desk, _year(_field(query, "tax_year")), False)
 
         def _ready_print(self, query: Mapping[str, List[str]]) -> None:
-            year = _year(_field(query, "tax_year"))
-            self._page(
-                "ready.html",
-                "Ready to file",
-                section="ready",
-                tax_year=year,
-                view=readiness(desk, year),
-                printable=True,
-            )
+            calc_jobs.serve_ready(self, desk, _year(_field(query, "tax_year")), True)
 
         def _ready_csv(self, query: Mapping[str, List[str]]) -> None:
-            year = _year(_field(query, "tax_year"))
-            body = items_csv(readiness(desk, year)).encode("utf-8")
-            self._send(200, body, "text/csv; charset=utf-8", f"ready-to-file-{year}.csv")
+            calc_jobs.serve_ready_csv(self, desk, _year(_field(query, "tax_year")))
 
         def _ready_threshold(self) -> None:
             form = self._req.form
@@ -1170,7 +1151,7 @@ def _handler_for(  # pylint: disable=too-many-statements
             context.setdefault("csrf", self._req.session.csrf)
             context.setdefault("signed_in", bool(self._req.session.user))
             context.setdefault("actor", self._req.session.user)
-            context.setdefault("health_count", desk.health_count(DEFAULT_TAX_YEAR))
+            context.setdefault("health_count", calc_jobs.nav_count(desk))
             context.setdefault("accountant_review", [])
             context.setdefault("glossary", GLOSSARY)
             context.setdefault("years", supported_years())
@@ -1216,7 +1197,7 @@ def _handler_for(  # pylint: disable=too-many-statements
             self._security_headers()
             self._cookie_header()
             self.end_headers()
-            self.wfile.write(body)
+            calc_jobs.write_quietly(self.wfile, body)
 
         def _cookie_header(self) -> None:
             if self._req.cookie_out:

@@ -95,10 +95,13 @@ def readiness(
     desk: Any, year: int, today: Optional[date] = None, threshold: Optional[Decimal] = None
 ) -> Dict[str, Any]:
     """Open items for one tax year, and whether that year is ready to file."""
+    _progress(desk, "Reading the ledger", 5)
     when = date.today() if today is None else today
     band = load_threshold(desk.root) if threshold is None else threshold
+    _progress(desk, "Calculating the tax year", 15)
     report = _report(desk, year)
     rows = list(desk.all_rows())
+    _progress(desk, "Checking transfers", 40)
     loss_rows = _loss_rows(desk, when)
     rules = load_rules(year)
     sa108 = load_sa108(year)
@@ -116,16 +119,36 @@ def readiness(
     found.extend(decision_items(negligible_claims(desk.root), _lots(desk), year))
     found.extend(accepted_gap_items(_spec_boxes(sa108), gaps(desk.root), year))
     found.extend(transaction_warning_items(desk, year))
-    found.extend(report_difference_items(desk, year, band))
+    found.extend(report_difference_items(desk, year, band, report))
+    _progress(desk, "Finishing the checklist", 95)
     return summarise(found, year, band)
 
 
-def report_difference_items(desk: Any, year: int, threshold: Decimal) -> List[Dict[str, str]]:
-    """Koinly report rows that are neither explained nor accepted."""
-    from .koinly_compare import open_differences  # pylint: disable=import-outside-toplevel
+def _progress(desk: Any, message: str, percent: Optional[int] = None) -> None:
+    from .progress import emit_progress  # pylint: disable=import-outside-toplevel
 
+    emit_progress(desk, message, percent)
+
+
+def report_difference_items(
+    desk: Any, year: int, threshold: Decimal, report: Optional[Mapping[str, Any]] = None
+) -> List[Dict[str, str]]:
+    """Koinly report rows that are neither explained nor accepted."""
+    from .koinly_compare import (  # pylint: disable=import-outside-toplevel
+        has_imports,
+        open_differences,
+    )
+    from .report_files import load_bundle  # pylint: disable=import-outside-toplevel
+
+    if not has_imports(desk.root, year):
+        return []
+    bundle = None
+    if report is not None:
+        start = config.get_tax_year_start(year)
+        end = config.get_tax_year_end(year)
+        bundle = load_bundle(desk, start, end, year, report)
     found = []
-    for item in open_differences(desk, year, threshold):
+    for item in open_differences(desk, year, threshold, bundle):
         found.append(
             _item(
                 "koinly_difference",

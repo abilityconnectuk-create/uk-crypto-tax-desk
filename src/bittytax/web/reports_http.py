@@ -13,6 +13,7 @@ from email.parser import BytesParser
 from typing import Any, Dict, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from . import calc_jobs
 from .errors import DeskError
 from .koinly_compare import (
     accept_difference,
@@ -20,6 +21,7 @@ from .koinly_compare import (
     comparison_csv,
     comparison_pdf,
     has_imports,
+    load_cached_comparison,
     store_report_files,
 )
 from .koinly_reconcile import load_tolerance, save_tolerance
@@ -85,14 +87,28 @@ def _compare_route(handler: Any, desk: Any, method: str, path: str) -> bool:
 
 def _page(handler: Any, desk: Any) -> None:
     period = _period(handler, desk)
-    model = page_model(desk, period)
-    handler._page(
-        "reports.html",
-        "Tax reports",
+    year = int(period["year"])
+    kind = f"reports-{period['kind']}-{period['start']}-{period['end']}"
+
+    def render(model: Any) -> None:
+        handler._page(
+            "reports.html",
+            "Tax reports",
+            section="reports",
+            tax_year=year,
+            years=_switcher(model),
+            view=model,
+        )
+
+    calc_jobs.serve(
+        handler,
+        desk,
+        kind,
+        year,
+        lambda: page_model(desk, period),
+        render,
+        title="Tax reports",
         section="reports",
-        tax_year=period["year"],
-        years=_switcher(model),
-        view=model,
     )
 
 
@@ -146,16 +162,36 @@ def _negligible(handler: Any, desk: Any) -> None:
 
 def _compare(handler: Any, desk: Any) -> None:
     year = _year(handler)
-    board = compare_desk(desk, year) if has_imports(desk.root, year) else None
-    handler._page(
-        "reports_compare.html",
-        "Koinly comparison",
+    imported = has_imports(desk.root, year)
+
+    def render(board: Any) -> None:
+        handler._page(
+            "reports_compare.html",
+            "Koinly comparison",
+            section="reports",
+            tax_year=year,
+            years=_switcher_years(),
+            view=board,
+            tolerance=pence(load_tolerance(desk.root)),
+            imported=imported,
+        )
+
+    if not imported:
+        render(None)
+        return
+    cached = load_cached_comparison(desk, year)
+    if cached is not None:
+        render(cached)
+        return
+    calc_jobs.serve(
+        handler,
+        desk,
+        "compare",
+        year,
+        lambda: compare_desk(desk, year),
+        render,
+        title="Koinly comparison",
         section="reports",
-        tax_year=year,
-        years=_switcher_years(),
-        view=board,
-        tolerance=pence(load_tolerance(desk.root)),
-        imported=has_imports(desk.root, year),
     )
 
 
@@ -188,7 +224,30 @@ def _compare_file(handler: Any, desk: Any, fmt: str) -> None:
     year = _year(handler)
     if not has_imports(desk.root, year):
         raise DeskError("Import a Koinly report before exporting the comparison.")
-    board = compare_desk(desk, year)
+    cached = load_cached_comparison(desk, year)
+    if cached is not None:
+        _send_comparison(handler, cached, year, fmt)
+        return
+    if calc_jobs.heavy_ledger(desk.root):
+
+        def render(board: Any) -> None:
+            _send_comparison(handler, board, year, fmt)
+
+        calc_jobs.serve(
+            handler,
+            desk,
+            "compare",
+            year,
+            lambda: compare_desk(desk, year),
+            render,
+            title="Koinly comparison",
+            section="reports",
+        )
+        return
+    _send_comparison(handler, compare_desk(desk, year), year, fmt)
+
+
+def _send_comparison(handler: Any, board: Any, year: int, fmt: str) -> None:
     if fmt == "pdf":
         body = comparison_pdf(board)
         content = _TYPES["pdf"]

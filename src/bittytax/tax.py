@@ -171,6 +171,13 @@ def _section104_order(transaction: Union[Buy, Sell]) -> Tuple[Any, str, Any]:
     return (transaction.timestamp, str(transaction.asset), transaction.tid)
 
 
+def _identity_at(items: List[Any], target: object) -> int:
+    for index, item in enumerate(items):
+        if item is target:
+            return index
+    raise RuntimeError("Missing transaction")
+
+
 class TaxCalculator:  # pylint: disable=too-many-instance-attributes
     INCOME_TYPES = (
         TrType.MINING,
@@ -262,6 +269,134 @@ class TaxCalculator:  # pylint: disable=too-many-instance-attributes
             print(f"{Fore.CYAN}pool: total transactions={len(self._all_transactions())}")
 
     def match_buyback(self, rule: DisposalType) -> None:
+        """Same pairs as the direct scan. Bed-and-breakfast looks forward 30 days per asset."""
+        if rule is DisposalType.BED_AND_BREAKFAST and not config.debug:
+            if any(buy.cost is None for buy in self.buys_ordered):
+                self._match_buyback_scan(rule)
+                return
+            self._match_buyback_indexed(rule)
+            return
+        self._match_buyback_scan(rule)
+
+    def match_sell(self, rule: DisposalType) -> None:
+        """Same pairs as the direct scan. Same-day buys and sells share an asset and a date."""
+        if rule is DisposalType.SAME_DAY and not config.debug:
+            self._match_sell_indexed(rule)
+            return
+        self._match_sell_scan(rule)
+
+    def _match_sell_indexed(self, rule: DisposalType) -> None:
+        if not self.sells_ordered:
+            return
+        buckets: Dict[Tuple[Any, Date], List[Sell]] = {}
+        for sell in self.sells_ordered:
+            buckets.setdefault((sell.asset, sell.date()), []).append(sell)
+        buy_index = 0
+        while buy_index < len(self.buys_ordered):
+            buy = self.buys_ordered[buy_index]
+            if buy.cost is None:
+                raise RuntimeError("Missing cost")
+            chosen = self._first_same_day(buckets.get((buy.asset, buy.date()), []), buy, rule)
+            if chosen is None:
+                buy_index += 1
+                continue
+            self._split_same_day(buy, chosen, buy_index, buckets[(buy.asset, buy.date())])
+            self._record_cgt(rule, buy, chosen)
+            buy_index += 1
+
+    def _match_buyback_indexed(self, rule: DisposalType) -> None:
+        if not self.buys_ordered:
+            return
+        by_asset: Dict[Any, List[Buy]] = {}
+        for buy in self.buys_ordered:
+            by_asset.setdefault(buy.asset, []).append(buy)
+        cursors: Dict[Any, int] = {}
+        sell_index = 0
+        while sell_index < len(self.sells_ordered):
+            sell = self.sells_ordered[sell_index]
+            if sell.matched:
+                sell_index += 1
+                continue
+            found = self._first_buyback(by_asset.get(sell.asset, []), sell, cursors, rule)
+            if found is None:
+                sell_index += 1
+                continue
+            buy, pos = found
+            self._apply_buyback(rule, sell, buy, sell_index, by_asset[sell.asset], pos)
+            sell_index += 1
+
+    def _first_same_day(self, bucket: List[Sell], buy: Buy, rule: DisposalType) -> Optional[Sell]:
+        for candidate in bucket:
+            if candidate.matched:
+                continue
+            if self._rule_match(buy.date(), candidate.date(), rule):
+                return candidate
+        return None
+
+    def _split_same_day(self, buy: Buy, sell: Sell, buy_index: int, bucket: List[Sell]) -> None:
+        if buy.quantity > sell.quantity:
+            self.buys_ordered.insert(buy_index + 1, buy.split_buy(sell.quantity))
+        elif sell.quantity > buy.quantity:
+            remainder = sell.split_sell(buy.quantity)
+            self.sells_ordered.insert(_identity_at(self.sells_ordered, sell) + 1, remainder)
+            bucket.insert(_identity_at(bucket, sell) + 1, remainder)
+        buy.matched = sell.matched = True
+
+    def _record_cgt(self, rule: DisposalType, buy: Buy, sell: Sell) -> None:
+        if buy.cost is None:
+            raise RuntimeError("Missing cost")
+        tax_event = TaxEventCapitalGains(
+            rule,
+            buy,
+            sell,
+            buy.cost,
+            (buy.fee_value or Decimal(0)) + (sell.fee_value or Decimal(0)),
+        )
+        self.tax_events[self._which_tax_year(tax_event.date)].append(tax_event)
+
+    def _first_buyback(
+        self,
+        asset_buys: List[Buy],
+        sell: Sell,
+        cursors: Dict[Any, int],
+        rule: DisposalType,
+    ) -> Optional[Tuple[Buy, int]]:
+        cursor = cursors.get(sell.asset, 0)
+        sell_date = sell.date()
+        while cursor < len(asset_buys) and asset_buys[cursor].date() <= sell_date:
+            cursor += 1
+        cursors[sell.asset] = cursor
+        window_end = sell_date + datetime.timedelta(days=30)
+        pos = cursor
+        while pos < len(asset_buys):
+            buy = asset_buys[pos]
+            buy_date = buy.date()
+            if buy_date > window_end:
+                return None
+            if not buy.matched and self._rule_match(buy_date, sell_date, rule):
+                return buy, pos
+            pos += 1
+        return None
+
+    def _apply_buyback(
+        self,
+        rule: DisposalType,
+        sell: Sell,
+        buy: Buy,
+        sell_index: int,
+        asset_buys: List[Buy],
+        pos: int,
+    ) -> None:
+        if buy.quantity > sell.quantity:
+            remainder = buy.split_buy(sell.quantity)
+            self.buys_ordered.insert(_identity_at(self.buys_ordered, buy) + 1, remainder)
+            asset_buys.insert(pos + 1, remainder)
+        elif sell.quantity > buy.quantity:
+            self.sells_ordered.insert(sell_index + 1, sell.split_sell(buy.quantity))
+        buy.matched = sell.matched = True
+        self._record_cgt(rule, buy, sell)
+
+    def _match_buyback_scan(self, rule: DisposalType) -> None:
         sell_index = buy_index = 0
 
         if not self.buys_ordered:
@@ -343,7 +478,7 @@ class TaxCalculator:  # pylint: disable=too-many-instance-attributes
         if config.debug:
             print(f"{Fore.CYAN}match: total transactions={len(self._all_transactions())}")
 
-    def match_sell(self, rule: DisposalType) -> None:
+    def _match_sell_scan(self, rule: DisposalType) -> None:
         buy_index = sell_index = 0
 
         if not self.sells_ordered:
