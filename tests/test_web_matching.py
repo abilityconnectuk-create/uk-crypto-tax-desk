@@ -11,7 +11,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
-from bittytax.web.matching import decide, match_view, propose, save_settings
+from bittytax.web.matching import decide, match_view, needs_tag, propose, save_settings
 from bittytax.web.server import bind_server
 from bittytax.web.store import Desk
 
@@ -58,6 +58,7 @@ def _line(
     value: str,
     note: str,
     side: str,
+    tx_hash: str = "",
 ) -> list:
     sent = ["", "", ""]
     received = ["", "", ""]
@@ -84,7 +85,7 @@ def _line(
         "",
         "",
         "",
-        note,
+        tx_hash,
         note,
     ]
 
@@ -237,3 +238,147 @@ def test_accept_and_reject_are_on_the_page(tmp_path: Path) -> None:
     assert "Reject" in page
     assert "Unmatch" in page
     assert "not a new tax rule" in page
+
+
+_HASH_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+_HASH_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+
+def test_matching_hash_raises_the_score_and_a_mismatch_is_refused(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    payload = _csv(
+        [
+            _line(
+                "2025-07-01 10:00:00",
+                "crypto_withdrawal",
+                "",
+                "Wallet Alpha",
+                "1",
+                "ETH",
+                "100",
+                "sample out",
+                "out",
+                _HASH_A,
+            ),
+            _line(
+                "2025-07-01 10:05:00",
+                "crypto_deposit",
+                "",
+                "Wallet Beta",
+                "1",
+                "ETH",
+                "100",
+                "sample in",
+                "in",
+                _HASH_A,
+            ),
+        ]
+    )
+    desk.import_bytes("pairs.csv", payload)
+    matched = propose(
+        desk.all_rows(),
+        {
+            "window_hours": 48,
+            "fee_percent": "2",
+            "fee_abs": "0",
+            "auto_score": 80,
+            "suggest_score": 50,
+        },
+    )
+    assert len(matched) == 1
+    assert matched[0]["score"] >= 80
+    assert "same transaction hash" in matched[0]["reason"]
+
+    clash = _csv(
+        [
+            _line(
+                "2025-07-01 10:00:00",
+                "crypto_withdrawal",
+                "",
+                "Wallet Alpha",
+                "1",
+                "ETH",
+                "100",
+                "sample out",
+                "out",
+                _HASH_A,
+            ),
+            _line(
+                "2025-07-01 10:05:00",
+                "crypto_deposit",
+                "",
+                "Wallet Beta",
+                "1",
+                "ETH",
+                "100",
+                "sample in",
+                "in",
+                _HASH_B,
+            ),
+        ]
+    )
+    other = Desk(tmp_path / "mismatch")
+    other.import_bytes("pairs.csv", clash)
+    found = propose(
+        other.all_rows(),
+        {
+            "window_hours": 48,
+            "fee_percent": "2",
+            "fee_abs": "0",
+            "auto_score": 80,
+            "suggest_score": 50,
+        },
+    )
+    assert not found
+
+
+def test_untagged_withdrawal_is_queued_for_a_tag(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    payload = _csv(
+        [
+            _line(
+                "2025-07-01 10:00:00",
+                "crypto_withdrawal",
+                "",
+                "Wallet Alpha",
+                "1",
+                "ETH",
+                "100",
+                "unpaired sample",
+                "out",
+            )
+        ]
+    )
+    desk.import_bytes("lone.csv", payload)
+    imported = desk.all_rows()
+    assert imported[0]["type"] == "_Needs-Review"
+    rows = needs_tag(imported, set())
+    assert rows
+    assert rows[0]["asset"] == "ETH"
+    assert "provisional" in rows[0]["detail"].casefold()
+    untagged = needs_tag(
+        [
+            {
+                "id": "w1",
+                "type": "Withdrawal",
+                "tag": "",
+                "sell_asset": "ETH",
+                "date": "2025-07-01",
+            }
+        ],
+        set(),
+    )
+    assert len(untagged) == 1
+    tagged = needs_tag(
+        [
+            {
+                "id": "1",
+                "type": "Withdrawal",
+                "tag": "own_wallet_transfer",
+                "sell_asset": "ETH",
+                "date": "2025-07-01",
+            }
+        ],
+        set(),
+    )
+    assert not tagged

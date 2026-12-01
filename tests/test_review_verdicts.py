@@ -9,6 +9,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List
 
+import pytest
+
+import bittytax.web.futures as futures_mod
 from bittytax.bt_types import AssetSymbol, DisposalType, TaxRules, Timestamp, TrType, Year
 from bittytax.constants import TZ_UTC
 from bittytax.tax import CalculateCapitalGains
@@ -17,7 +20,7 @@ from bittytax.transactions import Sell
 from bittytax.web.allocation_desk import apply_refund, mark_negligible
 from bittytax.web.defi_apply import tax_cells
 from bittytax.web.errors import DeskError
-from bittytax.web.futures import build_report, relieve_loss
+from bittytax.web.futures import build_report, exchange_recognised, relieve_loss
 from bittytax.web.income_schedule import build_schedule
 from bittytax.web.losses import schedule
 from bittytax.web.rules import confirmed_flags, load_rules, load_sa108
@@ -253,3 +256,57 @@ def _event(day: str, proceeds: str) -> TaxEventCapitalGains:
     sell = Sell(TrType.SPEND, Decimal(1), AssetSymbol("BTC"), Decimal(proceeds))
     sell.timestamp = Timestamp(datetime(year, month, number, tzinfo=TZ_UTC))
     return TaxEventCapitalGains(DisposalType.SECTION_104, None, sell, Decimal(0), Decimal(0))
+
+
+def test_unrecognised_exchange_warns_and_stays_miscellaneous() -> None:
+    rows = [
+        {
+            "type": "Margin-Loss",
+            "sell_value": "40",
+            "note": "perp",
+            "date": "2025-08-01",
+            "wallet": "Sample Venue",
+        }
+    ]
+    report = build_report(rows, Decimal(0), False, 2026)
+    assert report["miscellaneous_loss"] == "40.00"
+    assert report["box_17"] == "0.00"
+    assert "unrecognised" in report["warning"].casefold()
+    rules = {
+        "desk_review": {
+            "futures": {"exchanges": {"default_recognised": False, "recognised": ["Listed Venue"]}}
+        }
+    }
+    assert exchange_recognised("Listed Venue", rules) is True
+    assert exchange_recognised("Sample Venue", rules) is False
+    assert exchange_recognised("Listed Venue", None) is False
+
+
+def test_listed_recognised_exchange_is_other_property(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        futures_mod,
+        "load_rules",
+        lambda year: {
+            "desk_review": {
+                "futures": {
+                    "exchanges": {
+                        "default_recognised": False,
+                        "recognised": ["Listed Venue"],
+                    }
+                }
+            }
+        },
+    )
+    rows = [
+        {
+            "type": "Margin-Gain",
+            "buy_value": "10",
+            "note": "perp",
+            "date": "2025-08-01",
+            "wallet": "Listed Venue",
+        }
+    ]
+    report = build_report(rows, Decimal(0), False, 2026)
+    assert report["other_property"] == "10.00"
+    assert report["box_17"] == "0.00"
+    assert report["warning"] == ""

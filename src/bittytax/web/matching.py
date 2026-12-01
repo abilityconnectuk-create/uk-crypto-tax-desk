@@ -9,7 +9,7 @@ import json
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .errors import DeskError
 from .events import append_event, append_events
@@ -133,6 +133,44 @@ def decide(desk: Any, out_id: str, in_id: str, action: str, who: str) -> Dict[st
     if found is None:
         raise DeskError("Those two rows are not a suggested pair.")
     return _accept(desk, found, who, "accept")
+
+
+_WITHDRAWALS = {"Withdrawal", "crypto_withdrawal"}
+
+
+def paired_ids(desk: Any) -> Set[str]:
+    """Row ids already accepted as an own-wallet transfer pair."""
+    active, _rejected = _state(_read_log(desk.root))
+    return _used(active)
+
+
+def needs_tag(
+    rows: Sequence[Mapping[str, Any]], matched_ids: Optional[Set[str]] = None
+) -> List[Dict[str, str]]:
+    """Unpaired untagged withdrawals. They are not a sale and not a transfer."""
+    used = matched_ids or set()
+    found: List[Dict[str, str]] = []
+    for row in rows:
+        ident = str(row.get("id") or "")
+        if ident and ident in used:
+            continue
+        kind = str(row.get("type") or "")
+        outgoing = bool(row.get("sell_asset")) and not row.get("buy_asset")
+        if kind not in _WITHDRAWALS and not (kind == "_Needs-Review" and outgoing):
+            continue
+        if str(row.get("tag") or "").strip():
+            continue
+        found.append(
+            {
+                "id": ident,
+                "kind": "needs your tag",
+                "asset": str(row.get("sell_asset") or row.get("asset") or ""),
+                "when": str(row.get("timestamp") or row.get("date") or ""),
+                "detail": ("Untagged withdrawal. Needs your tag. " "Tax figures are provisional."),
+                "status": "open",
+            }
+        )
+    return found
 
 
 def propose(rows: Sequence[Mapping[str, Any]], settings: Mapping[str, Any]) -> List[Dict[str, Any]]:
@@ -404,12 +442,18 @@ def _score(
     diff = abs(out_qty - in_qty)
     limit = max(absolute, (out_qty * percent / Decimal(100)))
     limit = max(limit, fee)
-    if diff > limit:
+    left_hash = _norm_hash(left.get("tx_hash"))
+    right_hash = _norm_hash(right.get("tx_hash"))
+    hash_clash = bool(left_hash and right_hash and left_hash != right_hash)
+    if diff > limit or hash_clash:
         return None
     closeness = 0 if window == 0 else 40 * (window - delta) / window
     amount_score = 50 if diff == 0 else 30
     score = int(closeness + amount_score + 10)
     reason = "same asset, amount inside the fee tolerance, inside the time window"
+    if left_hash and right_hash:
+        score = min(100, score + 40)
+        reason += ", same transaction hash"
     return score, reason
 
 
@@ -432,6 +476,15 @@ def _when(text: str) -> Optional[datetime]:
         return datetime.strptime(cleaned, "%Y-%m-%d %H:%M:%S")
     except ValueError:
         return None
+
+
+def _norm_hash(value: object) -> str:
+    text = str(value or "").strip().casefold()
+    if text.startswith("0x"):
+        text = text[2:]
+    if len(text) < 16 or any(char not in "0123456789abcdef" for char in text):
+        return ""
+    return text
 
 
 def _decimal(value: object) -> Decimal:

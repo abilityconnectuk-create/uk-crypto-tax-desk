@@ -47,7 +47,7 @@ boxes:
     confirmed: true
     note: >
       Net the slices of one disposal first, then put that result in box 13.4
-      or box 13.5. Do not split one disposal across both boxes.
+      or box 13.5. Do not split one disposal across both boxes. Tilly ruling 1 Dec 2026, approved by Mark 1 Dec 2026.
   - box: "13.5"
     key: losses
     label: Losses in the year
@@ -113,7 +113,11 @@ boxes:
     engine_field: ""
     accountant_review: false
     confirmed: true
-    note: The method statement for the valuations in box 53.
+    note: >
+      Bank of England daily spot rate XUDLUSS on the transaction date,
+      or the previous business day for a weekend or a Bank holiday.
+      The method statement for the valuations in box 53. Tilly ruling
+      1 Dec 2026, approved by Mark 1 Dec 2026.
 annual_exempt_amount:
   value: "3000"
   confirmed: true

@@ -23,7 +23,7 @@ from .report_io import (
     table_csv,
     table_xlsx,
 )
-from .sa108 import grouped_crypto_boxes, sa108_view
+from .sa108 import grouped_crypto_boxes, method_statement_text, sa108_view
 from .taxyear import tax_year_containing
 
 NEEDED: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
@@ -126,6 +126,7 @@ def load_bundle(
         "end": end,
         "year": year,
         "all_rows": everything,
+        "valuation_method": method_statement_text(year),
     }
 
 
@@ -568,7 +569,9 @@ def _income_lines(bundle: Mapping[str, Any]) -> List[Mapping[str, Any]]:
 
 def _other_lines(bundle: Mapping[str, Any]) -> List[Dict[str, str]]:
     capital = Decimal(0)
-    futures = futures_report(list(bundle.get("rows") or []), capital, False)
+    futures = futures_report(
+        list(bundle.get("rows") or []), capital, False, int(bundle.get("year") or 0)
+    )
     lines = []
     for row in futures.get("rows") or []:
         kind = str(row.get("bucket") or "")

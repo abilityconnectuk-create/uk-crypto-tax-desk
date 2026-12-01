@@ -10,6 +10,22 @@
         </div>
     </div>
     <p class="banner">AWAITING TAX REVIEW</p>
+    <h2 id="needs-your-tag">Needs your tag</h2>
+    <p class="fine">
+        Unpaired untagged withdrawals stay here. They are not treated as a sale
+        or as a transfer. Tax figures for the year are provisional until they
+        are tagged.
+    </p>
+    {% for row in view.needs_tag %}
+        <article class="card pad">
+            <p>
+                <strong>{{ row.asset }}</strong>
+                {{ row.when }}. {{ row.detail }}
+            </p>
+        </article>
+    {% else %}
+        <p>No untagged withdrawals.</p>
+    {% endfor %}
     <h2>Unmatched transfers</h2>
     {% for row in view.transfers %}
         <article class="card pad">
