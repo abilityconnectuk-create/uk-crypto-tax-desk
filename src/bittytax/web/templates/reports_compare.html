@@ -42,6 +42,7 @@
     <form method="post" action="/reports/compare/tolerance" class="filters">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="tax_year" value="{{ tax_year }}">
+        <input type="hidden" name="show" value="{{ show }}">
         <label>
             Tolerance
             <input name="tolerance" value="{{ tolerance }}">
@@ -91,6 +92,7 @@
                                 <form method="post" action="/reports/compare/accept">
                                     <input type="hidden" name="csrf" value="{{ csrf }}">
                                     <input type="hidden" name="tax_year" value="{{ tax_year }}">
+                                    <input type="hidden" name="show" value="{{ show }}">
                                     <input type="hidden" name="row_id" value="{{ row.id }}">
                                     <input name="note" placeholder="Why this is accepted">
                                     <button type="submit" class="ghost">Accept</button>
@@ -101,8 +103,21 @@
                 {% endfor %}
             </tbody>
         </table>
-        {% for section in view.sections %}
-            <h2>{{ section.title }}</h2>
+        <form method="get" action="/reports/compare" class="filters">
+            <input type="hidden" name="tax_year" value="{{ tax_year }}">
+            <label>
+                Show
+                <select name="show">
+                    <option value="all" {% if show == "all" %}selected{% endif %}>All rows</option>
+                    <option value="unmatched" {% if show == "unmatched" %}selected{% endif %}>Unmatched rows</option>
+                    <option value="unexplained"
+                            {% if show == "unexplained" %}selected{% endif %}>Unexplained rows</option>
+                </select>
+            </label>
+            <button type="submit" class="ghost">Filter</button>
+        </form>
+        {% for section in sections %}
+            <h2>{{ section.heading }}</h2>
             <table>
                 <thead>
                     <tr>
@@ -135,6 +150,7 @@
                                     <form method="post" action="/reports/compare/accept">
                                         <input type="hidden" name="csrf" value="{{ csrf }}">
                                         <input type="hidden" name="tax_year" value="{{ tax_year }}">
+                                        <input type="hidden" name="show" value="{{ show }}">
                                         <input type="hidden" name="row_id" value="{{ row.id }}">
                                         <input name="note" placeholder="Why this is accepted">
                                         <button type="submit" class="ghost">Accept</button>
