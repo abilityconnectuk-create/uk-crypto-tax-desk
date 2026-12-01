@@ -54,6 +54,7 @@ _PRICE = "missing price"
 _COST = "missing cost"
 _REVIEW = "unreviewed row"
 _FX = "FX difference"
+_NO_FX = "no FX rate"
 _KIND_WORDS = ("lost", "stolen", "gift", "donation")
 _REVIEW_WORDS = ("unreviewed", "needs-review", "needs review")
 _REVIEW_STATUS = {"no", "unreviewed", "needs-review", "needs review"}
@@ -302,6 +303,21 @@ def _comparison_key(root: Path, year: int, band: Decimal) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _rates_stamp(root: Path) -> List[str]:
+    """The optional USD to GBP CSV path and file, so a new file is not cached."""
+    from .desk_settings import load_settings  # pylint: disable=import-outside-toplevel
+
+    text = str(load_settings(root).get("usd_gbp_rates_csv") or "").strip()
+    found = [f"usd_gbp_rates_csv:{text}"]
+    if not text:
+        return found
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        path = root / path
+    found.append(_stamp(path))
+    return found
+
+
 def _report_stamp(root: Path, year: int) -> str:
     lines = []
     folder = root / "koinly-reports" / str(year)
@@ -312,6 +328,7 @@ def _report_stamp(root: Path, year: int) -> str:
     accepted = root / _ACCEPTED
     if accepted.is_file():
         lines.append(_stamp(accepted))
+    lines.extend(_rates_stamp(root))
     return "|".join(lines)
 
 
@@ -551,6 +568,14 @@ def _status(
     return "difference", difference
 
 
+def _no_fx_rate(other: Optional[Mapping[str, Any]], rate: str) -> bool:
+    if rate:
+        return False
+    if other is None:
+        return False
+    return other.get("gbp") in (None, "") and money(other.get("usd")) != 0
+
+
 def _reason(
     title: str,
     desk_row: Optional[Mapping[str, Any]],
@@ -584,6 +609,8 @@ def _reason(
         reason = _MERGED
     elif _missing_price(desk_row, other, rate):
         reason = _PRICE
+    elif _no_fx_rate(other, rate):
+        reason = _NO_FX
     elif _missing_cost(desk_row, other):
         reason = _COST
     elif _unreviewed(desk_row, other, bundle, hints):
@@ -656,8 +683,6 @@ def _missing_price(
     text = (_blob(desk_row) + " " + _blob(other)).casefold()
     if "missing price" in text or "no price" in text:
         return True
-    if other is not None and other.get("gbp") in (None, "") and money(other.get("usd")) != 0:
-        return not rate
     if desk_row is not None and str(desk_row.get("value") or "") == "" and not rate:
         return True
     return False
@@ -764,6 +789,8 @@ def _totals(
         reason = ""
         if status == "difference" and _gain_was_merged(number, koinly):
             reason = _MERGED
+        elif status == "difference" and theirs.get("no_fx"):
+            reason = _NO_FX
         form = "TR3" if number in {"17", "18", "21"} else "SA108"
         rows.append(
             {
@@ -974,9 +1001,9 @@ def _parse_rows(
 
 def _parse_hmrc(
     text: str, rates: Mapping[str, Decimal], fallback_day: str
-) -> Dict[str, Dict[str, str]]:
+) -> Dict[str, Dict[str, Any]]:
     currency = _currency(text)
-    found: Dict[str, Dict[str, str]] = {}
+    found: Dict[str, Dict[str, Any]] = {}
     for raw in _dicts(text):
         number = _cell(raw, "box", "box number")
         if not number:
@@ -997,13 +1024,16 @@ def _parse_hmrc(
             "gbp": "" if gbp is None else pence(gbp),
             "rate": rate,
             "rate_date": rate_day,
+            "no_fx": gbp is None and currency != "GBP" and usd != 0,
         }
     return found
 
 
-def _boxes_from_rows(loaded: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
-    gains = [row for row in loaded.get("capital-gains") or [] if row.get("gbp") not in (None, "")]
-    income = [row for row in loaded.get("income") or [] if row.get("gbp") not in (None, "")]
+def _boxes_from_rows(loaded: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
+    all_gains = list(loaded.get("capital-gains") or [])
+    all_income = list(loaded.get("income") or [])
+    gains = [row for row in all_gains if row.get("gbp") not in (None, "")]
+    income = [row for row in all_income if row.get("gbp") not in (None, "")]
     proceeds = Decimal(0)
     costs = Decimal(0)
     profit = Decimal(0)
@@ -1019,13 +1049,26 @@ def _boxes_from_rows(loaded: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
     gross = sum((money(row.get("gbp")) for row in income), Decimal(0))
     rate = str(gains[0].get("rate") or "") if gains else ""
     day = str(gains[0].get("rate_date") or "") if gains else ""
+    unconverted = any(
+        row.get("gbp") in (None, "") and money(row.get("usd")) != 0
+        for row in all_gains + all_income
+    )
+
+    def _box(amount: str) -> Dict[str, Any]:
+        return {
+            "gbp": "" if unconverted else amount,
+            "rate": rate,
+            "rate_date": day,
+            "no_fx": unconverted,
+        }
+
     packed = {
-        "13.1": {"gbp": str(len(gains)), "rate": rate, "rate_date": day},
-        "13.2": {"gbp": pence(proceeds), "rate": rate, "rate_date": day},
-        "13.3": {"gbp": pence(costs), "rate": rate, "rate_date": day},
-        "13.4": {"gbp": pence(profit), "rate": rate, "rate_date": day},
-        "13.5": {"gbp": pence(loss), "rate": rate, "rate_date": day},
-        "17": {"gbp": pence(gross), "rate": rate, "rate_date": day},
+        "13.1": _box(str(len(all_gains) if unconverted else len(gains))),
+        "13.2": _box(pence(proceeds)),
+        "13.3": _box(pence(costs)),
+        "13.4": _box(pence(profit)),
+        "13.5": _box(pence(loss)),
+        "17": _box(pence(gross)),
         "18": {"gbp": "0.00", "rate": rate, "rate_date": day},
         "21": {"gbp": "Cryptoasset miscellaneous income", "rate": "", "rate_date": ""},
     }
