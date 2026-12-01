@@ -11,7 +11,14 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
-from bittytax.web.matching import decide, match_view, needs_tag, propose, save_settings
+from bittytax.web.matching import (
+    decide,
+    match_view,
+    needs_tag,
+    out_and_back_pairs,
+    propose,
+    save_settings,
+)
 from bittytax.web.server import bind_server
 from bittytax.web.store import Desk
 
@@ -382,3 +389,74 @@ def test_untagged_withdrawal_is_queued_for_a_tag(tmp_path: Path) -> None:
         set(),
     )
     assert not tagged
+
+
+def test_out_and_back_pair_is_for_review_only() -> None:
+    rows = [
+        {
+            "id": "o1",
+            "type": "Withdrawal",
+            "tag": "",
+            "wallet": "Sample wallet",
+            "sell_asset": "TOKEN",
+            "sell_quantity": "100",
+            "date": "2025-02-01",
+            "recipient": "Counterparty A",
+        },
+        {
+            "id": "o2",
+            "type": "Withdrawal",
+            "tag": "",
+            "wallet": "Sample wallet",
+            "sell_asset": "TOKEN",
+            "sell_quantity": "200",
+            "date": "2025-02-02",
+            "recipient": "Counterparty A",
+        },
+        {
+            "id": "i1",
+            "type": "Deposit",
+            "tag": "Staking-Reward",
+            "wallet": "Sample wallet",
+            "buy_asset": "TOKEN",
+            "buy_quantity": "300",
+            "date": "2025-03-01",
+            "sender": "Counterparty A",
+        },
+    ]
+    original_tag = rows[2]["tag"]
+    pairs = out_and_back_pairs(rows)
+    assert len(pairs) == 1
+    item = pairs[0]
+    assert item["asset"] == "TOKEN"
+    assert item["quantity"] == "300"
+    assert item["review_only"] is True
+    assert item["wallet"] == "Sample wallet"
+    assert item["counterparty"] == "Counterparty A"
+    assert "unchanged" in item["detail"].casefold()
+    assert {leg["id"] for leg in item["legs"]} == {"o1", "o2", "i1"}
+    assert any(leg["tag"] == "Staking-Reward" for leg in item["legs"])
+    assert rows[2]["tag"] == original_tag == "Staking-Reward"
+    # A late return, more than 45 days after the withdrawal, is not linked.
+    late = [
+        {
+            "id": "o3",
+            "type": "Withdrawal",
+            "wallet": "Sample wallet",
+            "sell_asset": "TOKEN",
+            "sell_quantity": "40",
+            "date": "2025-01-01",
+            "recipient": "Counterparty B",
+        },
+        {
+            "id": "i2",
+            "type": "Deposit",
+            "tag": "Staking-Reward",
+            "wallet": "Sample wallet",
+            "buy_asset": "TOKEN",
+            "buy_quantity": "40",
+            "date": "2025-02-20",
+            "sender": "Counterparty B",
+        },
+    ]
+    assert not out_and_back_pairs(late)

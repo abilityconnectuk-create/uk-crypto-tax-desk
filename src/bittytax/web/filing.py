@@ -25,7 +25,7 @@ from .income_schedule import build_schedule
 from .koinly_check import load_uploads
 from .koinly_reconcile import koinly_metrics
 from .losses import schedule
-from .matching import match_view, needs_tag, paired_ids
+from .matching import match_view, needs_tag, out_and_back_pairs, paired_ids
 from .missing_cost_report import build_report, in_window
 from .queues import gaps, transfers
 from .rules import load_rules, load_sa108, slug_for, unconfirmed_names
@@ -111,6 +111,7 @@ def readiness(
     found.extend(missing_items(_missing_rows(report), year))
     found.extend(transfer_items(suggested, unmatched, year, dates))
     found.extend(needs_tag_items(needs_tag(rows, paired_ids(desk)), year))
+    found.extend(out_and_back_items(out_and_back_pairs(rows), year))
     found.extend(review_items(rows, rules, _lots(desk), year))
     found.extend(unconfirmed_items(rules, sa108, slug_for(year)))
     found.extend(koinly_differences(boxes, income, koinly, band, year))
@@ -232,6 +233,29 @@ def needs_tag_items(entries: Sequence[Mapping[str, Any]], year: int) -> List[Dic
                 f"{asset} needs your tag",
                 str(item.get("detail") or "Needs your tag. Tax figures are provisional."),
                 _href("/queues", year),
+                True,
+            )
+        )
+    return found
+
+
+def out_and_back_items(entries: Sequence[Mapping[str, Any]], year: int) -> List[Dict[str, str]]:
+    """Linked out-and-back pairs, flagged for review only."""
+    found = []
+    for item in entries:
+        when = str(item.get("end") or item.get("start") or "")
+        if when and not _in_year(when, year):
+            continue
+        asset = str(item.get("asset") or "Asset")
+        found.append(
+            _item(
+                "transfer",
+                f"{asset} out-and-back for review",
+                str(
+                    item.get("detail")
+                    or "Out-and-back pair for review. Tax treatment is unchanged."
+                ),
+                _href("/queues", year) + "#needs-your-tag",
                 True,
             )
         )

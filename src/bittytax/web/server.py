@@ -1243,6 +1243,7 @@ def _year_action(path: str) -> str:
         "/reports",
         "/reports/ledgers",
         "/reports/compare",
+        "/reports/complete",
         "/harvest",
         "/nfts",
         "/enquiry",

@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Complete tax report</h1>
+            <p class="lede">
+                {{ view.period.label }}.
+                SA108 boxes and TR3 income first, then capital gains disposals by asset,
+                income by type, other gains kept separate, end-of-year holdings,
+                and the valuation method.
+                Figures come from the BittyTax calculator. This page does not apply
+                a tax rule of its own.
+            </p>
+            <p class="banner">{{ view.banner }}</p>
+            {% if view.period %}
+                <p class="fine">Period {{ view.period.start }} to {{ view.period.end }}.</p>
+            {% endif %}
+        </div>
+        <div class="actions">
+            <a class="btn"
+               href="/reports/files/complete.pdf?tax_year={{ view.period.year }}{% if view.period.kind == 'custom' %}&period=custom&start={{ view.period.start }}&end={{ view.period.end }}{% endif %}">Download PDF</a>
+            <a class="btn ghost"
+               href="/reports/files/complete.csv?tax_year={{ view.period.year }}{% if view.period.kind == 'custom' %}&period=custom&start={{ view.period.start }}&end={{ view.period.end }}{% endif %}">Download CSV</a>
+            <a class="btn ghost"
+               href="/reports?tax_year={{ view.period.year }}{% if view.period.kind == 'custom' %}&period=custom&start={{ view.period.start }}&end={{ view.period.end }}{% endif %}">All reports</a>
+        </div>
+    </div>
+    <h2>SA108 boxes</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Box</th>
+                <th>Label</th>
+                <th>Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in view.sa108 %}
+                <tr>
+                    <td>{{ row.box }}</td>
+                    <td>{{ row.label }}</td>
+                    <td>{{ row.amount }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="3">No SA108 figures for this period.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <h2>TR3 income</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Box</th>
+                <th>Label</th>
+                <th>Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in view.tr3 %}
+                <tr>
+                    <td>{{ row.box }}</td>
+                    <td>{{ row.label }}</td>
+                    <td>{{ row.amount }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p class="fine">{{ view.allowance_note }}</p>
+    <h2>Capital gains disposals by asset</h2>
+    {% for group in view.disposals_by_asset %}
+        <h3>{{ group.asset }}</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Quantity</th>
+                    <th>Proceeds</th>
+                    <th>Cost</th>
+                    <th>Gain</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in group.rows %}
+                    <tr>
+                        <td>{{ row.date }}</td>
+                        <td>{{ row.quantity }}</td>
+                        <td>{{ row.proceeds }}</td>
+                        <td>{{ row.cost }}</td>
+                        <td>{{ row.gain }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>No capital gains disposals in this period.</p>
+    {% endfor %}
+    <h2>Income by type</h2>
+    {% for group in view.income_by_type %}
+        <h3>{{ group.type }}</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Asset</th>
+                    <th>Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in group.rows %}
+                    <tr>
+                        <td>{{ row.date }}</td>
+                        <td>{{ row.asset }}</td>
+                        <td>{{ row.amount }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>No income in this period.</p>
+    {% endfor %}
+    <h2>Other gains</h2>
+    <p class="fine">Kept separate from capital gains. Other gains are not SA108 crypto boxes.</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Asset</th>
+                <th>Kind</th>
+                <th>Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in view.other_gains %}
+                <tr>
+                    <td>{{ row.date }}</td>
+                    <td>{{ row.asset }}</td>
+                    <td>{{ row.kind }}</td>
+                    <td>{{ row.amount }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="4">No other gains in this period.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <h2>End-of-year holdings</h2>
+    {% if view.holdings_as_of %}
+        <p class="fine">As of {{ view.holdings_as_of }}.</p>
+    {% endif %}
+    <table>
+        <thead>
+            <tr>
+                <th>Asset</th>
+                <th>Quantity</th>
+                <th>Section 104 cost</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in view.holdings_end %}
+                <tr>
+                    <td>{{ row.asset }}</td>
+                    <td>{{ row.quantity }}</td>
+                    <td>{{ row.section_104_cost }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="3">No end-of-year holdings recorded.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <h2>Valuation method</h2>
+    <p>{{ view.valuation_method }}</p>
+{% endblock %}

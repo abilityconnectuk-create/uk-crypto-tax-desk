@@ -15,7 +15,7 @@ from .futures import build_report, load_toggle
 from .income_schedule import build_schedule
 from .koinly_check import load_uploads
 from .koinly_reconcile import load_tolerance, page_bits
-from .matching import needs_tag, paired_ids
+from .matching import needs_tag, out_and_back_pairs, paired_ids
 from .missing_cost_report import build_report as missing_report
 from .missing_cost_report import effect_total, in_window
 from .queues import gaps, transfers
@@ -128,9 +128,15 @@ def queue_page(desk: Any, year: int) -> Dict[str, Any]:
         review = desk.review(year) if desk.all_rows() else {"needs_review": [], "queue": []}
     except DeskError:
         review = {"needs_review": [], "queue": []}
+    rows = desk.all_rows()
+    pairs = out_and_back_pairs(rows)
+    used = {str(leg.get("id") or "") for item in pairs for leg in item.get("legs") or []}
+    used.discard("")
+    tagged = [row for row in needs_tag(rows, paired_ids(desk)) if row.get("id") not in used]
     return {
         "transfers": transfers(review, _notes(desk)),
-        "needs_tag": needs_tag(desk.all_rows(), paired_ids(desk)),
+        "needs_tag": tagged,
+        "out_and_back": pairs,
         "gaps": gaps(desk.root),
     }
 

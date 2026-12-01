@@ -9,6 +9,10 @@ from decimal import Decimal
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..config import config
+from .complete_report import complete_csv as _complete_csv
+from .complete_report import complete_lines as _complete_plain_lines
+from .complete_report import complete_report as _complete_view
+from .complete_report import complete_table as _complete_table_view
 from .disposal_match import matching_rule
 from .errors import DeskError
 from .futures import build_report as futures_report
@@ -35,7 +39,7 @@ NEEDED: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
 )
 OPTIONAL: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("hmrc-summary", "HMRC summary", ("pdf",)),
-    ("complete", "Complete tax report", ("pdf",)),
+    ("complete", "Complete tax report", ("pdf", "csv")),
     ("expenses", "Expenses", ("csv", "xlsx")),
     ("highest-balance", "Highest balance", ("csv", "xlsx")),
     ("buy-sell", "Buy and sell", ("csv", "xlsx")),
@@ -457,19 +461,45 @@ def _hmrc_lines(bundle: Mapping[str, Any]) -> List[str]:
     return lines
 
 
+def _complete_args(
+    bundle: Mapping[str, Any],
+) -> Tuple[
+    Sequence[Sequence[str]],
+    Sequence[Mapping[str, Any]],
+    Sequence[Mapping[str, Any]],
+]:
+    return sa108_totals(bundle), income_lines(bundle), other_gain_lines(bundle)
+
+
+def complete_report(bundle: Mapping[str, Any]) -> Dict[str, Any]:
+    """Koinly-style complete tax report. Figures come from the existing desk reports."""
+    sa108, income, other = _complete_args(bundle)
+    return _complete_view(bundle, sa108, income, other)
+
+
+def complete_lines(bundle: Mapping[str, Any]) -> List[str]:
+    """Plain lines for the complete tax report PDF."""
+    sa108, income, other = _complete_args(bundle)
+    return _complete_plain_lines(bundle, sa108, income, other)
+
+
+def complete_csv(bundle: Mapping[str, Any]) -> str:
+    """CSV for the complete tax report."""
+    sa108, income, other = _complete_args(bundle)
+    return _complete_csv(bundle, sa108, income, other)
+
+
 def _complete_lines(bundle: Mapping[str, Any]) -> List[str]:
-    lines = note_list(int(bundle.get("year") or 0), ["Complete tax report."])
-    figures = bundle_figures(bundle)
-    for name, amount in figures.items():
-        lines.append(f"{name}: {amount}")
-    lines.append(_SEPARATE)
-    lines.append(_NOT_DISPOSED)
-    for slug in ("capital-gains", "income", "other-gains", "gifts", "holdings"):
-        table = build_table(slug, bundle)
-        lines.append(slug)
-        for row in table["rows"]:
-            lines.append(" | ".join(str(cell) for cell in row))
-    return lines
+    return complete_lines(bundle)
+
+
+def _complete(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    sa108, income, other = _complete_args(bundle)
+    table = _complete_table_view(bundle, sa108, income, other)
+    return list(table["headers"]), list(table["rows"]), list(table.get("extra") or [])
+
+
+_BUILDERS["complete"] = _complete
 
 
 def _wallet_lines(bundle: Mapping[str, Any]) -> List[str]:

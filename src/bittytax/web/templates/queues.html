@@ -14,8 +14,42 @@
     <p class="fine">
         Unpaired untagged withdrawals stay here. They are not treated as a sale
         or as a transfer. Tax figures for the year are provisional until they
-        are tagged.
+        are tagged. Linked out-and-back moves are flagged for review only.
+        Existing tags are left as imported, and the return is not booked as
+        income automatically.
     </p>
+    {% for item in view.out_and_back %}
+        <article class="card pad">
+            <p>
+                <strong>{{ item.asset }} out-and-back</strong>
+                {{ item.quantity }} between {{ item.wallet }} and
+                {{ item.counterparty }}, {{ item.start }} to {{ item.end }}.
+                {{ item.detail }}
+            </p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Side</th>
+                        <th>Date</th>
+                        <th>Quantity</th>
+                        <th>Type</th>
+                        <th>Tag</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for leg in item.legs %}
+                        <tr>
+                            <td>{{ leg.side }}</td>
+                            <td>{{ leg.date }}</td>
+                            <td>{{ leg.quantity }}</td>
+                            <td>{{ leg.type }}</td>
+                            <td>{{ leg.tag }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </article>
+    {% endfor %}
     {% for row in view.needs_tag %}
         <article class="card pad">
             <p>
@@ -24,7 +58,9 @@
             </p>
         </article>
     {% else %}
-        <p>No untagged withdrawals.</p>
+        {% if not view.out_and_back %}
+            <p>No untagged withdrawals.</p>
+        {% endif %}
     {% endfor %}
     <h2>Unmatched transfers</h2>
     {% for row in view.transfers %}
