@@ -46,6 +46,7 @@ The new `price_via_btc` config option may not exist in your config file. If it i
 - Conversion tool: `match.same_wallet_swaps` (default off) pairs same-hash, different-asset legs on one wallet with a blank destination into one logged trade. LP and receipt tokens stay on the review queue.
 
 ### Fixed
+- Local web desk: a Koinly report whose gain column is named "Gain / loss" (with or without a currency, and with or without spaces around the slash) is read as the gain. The comparison no longer shows the token amount as money, and complete tax report rows are no longer skipped. The tax figures are unchanged.
 - Local web desk: a Koinly report that starts with a title line is read from the real header. Capital gains, income, other gains and expenses rows keep their dates and amounts, and the Ready to file counts use those rows. The tax figures are unchanged.
 - Conversion tool: Koinly tags `Futures fee` and `Funding fee` are margin fees (a received fee is a margin-fee rebate). `Realized loss` on a withdrawal is a margin loss, as `Realized gain` already is.
 - Conversion tool: `force_pair` accepts optional `out_asset` and `in_asset`, so a hash that also has a fee leg pairs only the named asset. A same-asset bridge route also matches the destination and the contract.
