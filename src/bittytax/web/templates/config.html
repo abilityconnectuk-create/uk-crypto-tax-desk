@@ -194,6 +194,12 @@
                 <input name="trusted_coins" value="{{ desk_settings.trusted_text }}">
             </label>
             <p>An untrusted or low-liquidity token with no reliable price is a warning, not a guess.</p>
+            <label>
+                Local USD to GBP rates file (optional)
+                <input name="usd_gbp_rates_csv"
+                       value="{{ desk_settings.usd_gbp_rates_csv }}">
+            </label>
+            <p>Unused unless filled. A local CSV with a date column and a rate column; relative paths are read from the desk folder. Rates in the price cache take precedence; this file only fills missing days. Web addresses are not accepted.</p>
             <button type="submit">Save pricing</button>
         </form>
     </section>

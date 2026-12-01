@@ -313,7 +313,7 @@ def test_fx_missing_price_and_an_unreviewed_row(tmp_path: Path) -> None:
     assert eth["reason"] == "FX difference"
     assert eth["rate"] == "0.50"
     missing = next(row for row in board["rows"] if row["asset"] == "ABC")
-    assert missing["reason"] == "missing price"
+    assert missing["reason"] == "no FX rate"
     waiting = next(row for row in board["rows"] if row["asset"] == "SOL")
     assert waiting["status"] == "desk-only"
     assert waiting["reason"] == "unreviewed row"

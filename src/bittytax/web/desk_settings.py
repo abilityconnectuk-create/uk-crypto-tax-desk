@@ -13,7 +13,7 @@ import io
 import json
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -94,6 +94,7 @@ def load_settings(root: Path) -> Dict[str, Any]:
     merged["reports_stale"] = bool(merged.get("reports_stale"))
     merged["other_gains_as_capital"] = bool(merged.get("other_gains_as_capital"))
     merged["compact_small"] = bool(merged.get("compact_small"))
+    merged["usd_gbp_rates_csv"] = str(merged.get("usd_gbp_rates_csv") or "").strip()
     return merged
 
 
@@ -152,12 +153,21 @@ def save_display(root: Path, form: Mapping[str, str], who: str) -> None:
 
 
 def save_pricing(root: Path, form: Mapping[str, str], who: str) -> None:
-    """Source order and the trusted-coin list."""
+    """Source order, the trusted-coin list and the optional local USD to GBP rates file."""
     updates = {
         "source_order": parse_order(form.get("source_order", "")),
         "trusted_coins": parse_coins(form.get("trusted_coins", "")),
+        "usd_gbp_rates_csv": parse_rates_path(form.get("usd_gbp_rates_csv", "")),
     }
     _save_updates(root, who, updates)
+
+
+def parse_rates_path(text: str) -> str:
+    """A local file path only; web addresses are refused."""
+    path = str(text or "").strip()
+    if path.lower().startswith(("http://", "https://")):
+        raise DeskError("The USD to GBP rates file must be a local path, not a web address.")
+    return path
 
 
 def save_dust_setting(root: Path, who: str, raw: str) -> None:
@@ -355,7 +365,7 @@ def convert_dated_amounts(text: str, rates: Mapping[str, Decimal]) -> Tuple[str,
 
 
 def usd_gbp_rates(root: Path) -> Dict[str, Decimal]:
-    """GBP for one USD on a date, taken from the local price cache."""
+    """GBP for one USD on a date: the local price cache first, then the optional local CSV."""
     loaded = _read_json(root / "price-cache.json")
     found: Dict[str, Decimal] = {}
     for key, entry in loaded.items():
@@ -366,7 +376,49 @@ def usd_gbp_rates(root: Path) -> Dict[str, Decimal]:
             found[day] = Decimal(str(entry.get("price") or ""))
         except InvalidOperation:
             continue
+    path_text = str(load_settings(root).get("usd_gbp_rates_csv") or "")
+    if path_text:
+        for day, rate in _csv_rates(_rates_path(root, path_text)).items():
+            found.setdefault(day, rate)
     return found
+
+
+def _rates_path(root: Path, text: str) -> Path:
+    path = Path(text).expanduser()
+    return path if path.is_absolute() else root / path
+
+
+def _csv_rates(path: Path) -> Dict[str, Decimal]:
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as handle:
+            lines = [line for line in handle if line.strip() and not line.lstrip().startswith("#")]
+    except OSError as error:
+        raise DeskError(f"Cannot open the USD to GBP rates file: {path}") from error
+    reader = csv.DictReader(lines)
+    fields = {str(name).strip().lower(): name for name in reader.fieldnames or [] if name}
+    day_field = next((fields[n] for n in ("date", "day") if n in fields), None)
+    rate_field = next(
+        (fields[n] for n in ("rate", "usd_gbp", "gbp", "gbp_per_usd") if n in fields), None
+    )
+    if day_field is None or rate_field is None:
+        raise DeskError(f"The USD to GBP rates file has no date and rate columns: {path}")
+    found: Dict[str, Decimal] = {}
+    for row in reader:
+        parsed = _csv_row(row.get(day_field), row.get(rate_field))
+        if parsed is not None:
+            found.setdefault(parsed[0], parsed[1])
+    return found
+
+
+def _csv_row(day_text: Optional[str], rate_text: Optional[str]) -> Optional[Tuple[str, Decimal]]:
+    try:
+        day = date.fromisoformat(str(day_text or "").strip()).isoformat()
+        rate = Decimal(str(rate_text or "").strip())
+    except (ValueError, InvalidOperation):
+        return None
+    if not rate.is_finite() or rate <= 0:
+        return None
+    return day, rate
 
 
 def parse_order(text: str) -> List[str]:
@@ -446,6 +498,7 @@ def page_model(root: Path) -> Dict[str, Any]:
         "time_preview": format_clock("2025-06-01 15:04:00", str(settings["time_format"])),
         "source_text": ", ".join(settings["source_order"]),
         "trusted_text": ", ".join(settings["trusted_coins"]),
+        "usd_gbp_rates_csv": str(settings["usd_gbp_rates_csv"]),
     }
 
 
@@ -508,6 +561,7 @@ def _defaults() -> Dict[str, Any]:
         "cost_basis_method": COST_BASIS,
         "other_gains_as_capital": False,
         "reports_stale": False,
+        "usd_gbp_rates_csv": "",
     }
     for name in INCOME:
         values[f"income_{name}"] = "on" if name in {"mining", "rewards"} else "off"
@@ -561,8 +615,6 @@ def _utr(value: str) -> str:
 
 
 def _years(desk: Any) -> List[int]:
-    from datetime import date  # pylint: disable=import-outside-toplevel
-
     from .taxyear import tax_year_containing  # pylint: disable=import-outside-toplevel
 
     found: List[int] = []
