@@ -7,15 +7,17 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date, datetime
 from email import policy
 from email.parser import BytesParser
-from typing import Any, Dict, Tuple
-from urllib.parse import parse_qs, urlparse
+from typing import Any, Dict, List, Tuple
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import calc_jobs
 from .errors import DeskError
 from .koinly_compare import (
+    _blocks,
     accept_difference,
     compare_desk,
     comparison_csv,
@@ -160,8 +162,71 @@ def _negligible(handler: Any, desk: Any) -> None:
     handler._redirect(f"/reports/ledgers?tax_year={year}")
 
 
+_SHOW_VALUES = ("all", "unmatched", "unexplained")
+
+
+@dataclass(frozen=True)
+class FilteredSection:
+    """One comparison report, with counts taken from the unfiltered rows."""
+
+    title: str
+    rows: List[Any]
+    total: int
+    unmatched: int
+
+    @property
+    def heading(self) -> str:
+        return f"{self.title} ({self.unmatched} unmatched of {self.total})"
+
+
+def normalise_show(value: Any) -> str:
+    """all, unmatched or unexplained; anything else is all."""
+    text = str(value or "").strip().casefold()
+    return text if text in _SHOW_VALUES else "all"
+
+
+def filter_sections(board: Any, show: Any) -> List[FilteredSection]:
+    """Section tables for the chosen filter. The board itself is left unchanged."""
+    if board is None:
+        return []
+    mode = normalise_show(show)
+    found: List[FilteredSection] = []
+    for section in board.get("sections") or []:
+        rows = list(section.get("rows") or [])
+        found.append(
+            FilteredSection(
+                title=str(section.get("title") or ""),
+                rows=[row for row in rows if _keep(row, mode)],
+                total=len(rows),
+                unmatched=sum(1 for row in rows if row.get("status") != "matched"),
+            )
+        )
+    return found
+
+
+def compare_url(year: Any, show: Any = "all") -> str:
+    params = {"tax_year": str(year)}
+    mode = normalise_show(show)
+    if mode != "all":
+        params["show"] = mode
+    return f"/reports/compare?{urlencode(params)}"
+
+
+def _keep(row: Any, show: str) -> bool:
+    if show == "unmatched":
+        return row.get("status") != "matched"
+    if show == "unexplained":
+        return _blocks(row)
+    return True
+
+
+def _show_param(handler: Any) -> str:
+    return normalise_show(_first(parse_qs(urlparse(handler.path).query), "show"))
+
+
 def _compare(handler: Any, desk: Any) -> None:
     year = _year(handler)
+    show = _show_param(handler)
     imported = has_imports(desk.root, year)
 
     def render(board: Any) -> None:
@@ -172,6 +237,8 @@ def _compare(handler: Any, desk: Any) -> None:
             tax_year=year,
             years=_switcher_years(),
             view=board,
+            sections=filter_sections(board, show),
+            show=show,
             tolerance=pence(load_tolerance(desk.root)),
             imported=imported,
         )
@@ -210,14 +277,14 @@ def _accept(handler: Any, desk: Any) -> None:
     form = handler._req.form
     year = int(resolve_period(_today(), form.get("tax_year", ""))["year"])
     accept_difference(desk.root, year, form.get("row_id", ""), form.get("note", ""), datetime.now())
-    handler._redirect(f"/reports/compare?tax_year={year}")
+    handler._redirect(compare_url(year, form.get("show", "")))
 
 
 def _tolerance(handler: Any, desk: Any) -> None:
     form = handler._req.form
     year = form.get("tax_year", "")
     save_tolerance(desk.root, form.get("tolerance", ""))
-    handler._redirect(f"/reports/compare?tax_year={year}")
+    handler._redirect(compare_url(year, form.get("show", "")))
 
 
 def _compare_file(handler: Any, desk: Any, fmt: str) -> None:
