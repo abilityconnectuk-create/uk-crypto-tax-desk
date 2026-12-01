@@ -9,6 +9,7 @@ The price data cache format has been updated to correctly distinguish assets tha
 The new `price_via_btc` config option may not exist in your config file. If it is missing, BittyTax keeps the legacy BTC-intermediate behaviour for backward compatibility. Add `price_via_btc: False` to your config if you want historic prices to use direct local currency lookups.
 
 ### Added
+- Local web desk: a Koinly income or other-gains row uses the fiat value (Value, Net value or Gain), not the token amount, so the token quantity no longer inflates TR3 box 17. The tax figures are unchanged.
 - Local web desk: the Koinly comparison page can show all, unmatched or unexplained rows, with unmatched counts in each section heading. Totals and CSV or PDF exports stay complete. The tax figures are unchanged.
 - Local web desk: a Koinly USD amount with no pound figure is labelled no FX rate, not missing price, when there is no USD to GBP rate for that day. An optional local CSV of daily rates can be set on the pricing form; the default is unchanged, no rate source is chosen for you, and the tax figures are unchanged.
 - Local web desk: Koinly capital-gains lots are added together by asset and day before the comparison, so unmatched leftover lots no longer appear as Koinly-only rows. The tax figures are unchanged.

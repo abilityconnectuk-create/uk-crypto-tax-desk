@@ -974,7 +974,9 @@ def _parse_rows(
         if slug == "holdings":
             usd = _money_cell(raw, "cost", "cost basis", "cost basis (usd)")
         if slug == "income":
-            usd = _money_cell(raw, "amount", "value", "gain", "net value")
+            usd = _money_cell(raw, "value", "net value", "gain", "amount")
+        if slug == "other-gains":
+            usd = _money_cell(raw, "gain", "value", "net value", "amount")
         gbp, rate, rate_day = _convert(usd, day, currency, rates)
         rows.append(
             {
