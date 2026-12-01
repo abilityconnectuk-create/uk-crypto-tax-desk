@@ -59,6 +59,8 @@ _REVIEW_WORDS = ("unreviewed", "needs-review", "needs review")
 _REVIEW_STATUS = {"no", "unreviewed", "needs-review", "needs review"}
 _LOCKS: Dict[str, threading.Lock] = {}
 _LOCK_GUARD = threading.Lock()
+_SUM_FIELDS = ("usd", "value", "gain", "cost", "proceeds", "quantity")
+_JOIN_FIELDS = ("note", "tag", "status")
 
 
 def store_report_files(root: Path, year: int, files: Mapping[str, bytes]) -> List[str]:
@@ -155,6 +157,75 @@ def open_differences(
     return found
 
 
+def _aggregate(rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Add capital-gains rows together by asset and day, keeping first-seen order."""
+    groups: Dict[Tuple[str, str], List[Mapping[str, Any]]] = {}
+    leftover: List[Dict[str, Any]] = []
+    for row in rows:
+        asset = str(row.get("asset") or "").casefold()
+        day = str(row.get("date") or "")[:10]
+        if not asset:
+            leftover.append(dict(row))
+            continue
+        groups.setdefault((asset, day), []).append(row)
+    merged = [_merge_group(group) for group in groups.values()]
+    return merged + leftover
+
+
+def _merge_group(group: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    first = dict(group[0])
+    for field in _SUM_FIELDS:
+        total = _sum_field(group, field)
+        if total is not None:
+            first[field] = total
+    first["gbp"] = _sum_gbp(group)
+    first["rate"] = _common(group, "rate")
+    first["rate_date"] = _common(group, "rate_date")
+    for field in _JOIN_FIELDS:
+        first[field] = _join_field(group, field)
+    first["lot_count"] = len(group)
+    return first
+
+
+def _sum_field(group: Sequence[Mapping[str, Any]], field: str) -> Optional[str]:
+    seen = False
+    total = Decimal(0)
+    for row in group:
+        raw = row.get(field)
+        if raw in (None, ""):
+            continue
+        seen = True
+        total += money(raw)
+    return f"{total}" if seen else None
+
+
+def _sum_gbp(group: Sequence[Mapping[str, Any]]) -> Optional[str]:
+    present = [row.get("gbp") not in (None, "") for row in group]
+    if not any(present) or not all(present):
+        return None
+    total = sum((money(row.get("gbp")) for row in group), Decimal(0))
+    return pence(total)
+
+
+def _common(group: Sequence[Mapping[str, Any]], field: str) -> str:
+    values = [str(row.get(field) or "") for row in group]
+    if values and all(value == values[0] for value in values):
+        return values[0]
+    for value in values:
+        if value:
+            return value
+    return ""
+
+
+def _join_field(group: Sequence[Mapping[str, Any]], field: str) -> str:
+    parts: List[str] = []
+    for row in group:
+        value = str(row.get(field) or "")
+        if value and value not in parts:
+            parts.append(value)
+    return "; ".join(parts)
+
+
 def _compare_fresh(
     desk: Any, year: int, band: Decimal, bundle: Optional[Mapping[str, Any]]
 ) -> Dict[str, Any]:
@@ -172,6 +243,9 @@ def _compare_fresh(
     for slug, title, _field in _REPORTS:
         desk_rows = _desk_rows(slug, bundle)
         other_rows = list(koinly.get(slug) or [])
+        if slug == "capital-gains":
+            desk_rows = _aggregate(desk_rows)
+            other_rows = _aggregate(other_rows)
         prepared.append((slug, title, desk_rows, other_rows))
         total += len(desk_rows) + len(other_rows)
     sections = []
@@ -893,6 +967,8 @@ def _parse_rows(
         )
         if rows[-1]["file_rate"] and gbp is not None:
             rows[-1]["alt_rate"] = rows[-1]["file_rate"]
+    if slug == "capital-gains":
+        return _aggregate(rows)
     return rows
 
 
