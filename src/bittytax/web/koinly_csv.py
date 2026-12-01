@@ -94,10 +94,16 @@ def read_report_rows(text: str) -> List[Dict[str, str]]:
 
 
 def canon(name: str) -> str:
-    """A column name without the currency in brackets."""
+    """A column name without the currency in brackets.
+
+    A Koinly "Gain / loss" column, with or without spaces around the slash, is read as "gain".
+    """
     text = name.strip().lstrip("\ufeff").casefold()
     text = re.sub(r"\s*\([a-z]{3}\)", "", text)
-    return " ".join(text.split())
+    text = " ".join(text.split())
+    if re.fullmatch(r"gain ?/ ?loss", text):
+        return "gain"
+    return text
 
 
 def _header_at(rows: Sequence[Sequence[str]]) -> Optional[int]:
