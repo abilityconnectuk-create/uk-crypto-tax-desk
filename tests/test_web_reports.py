@@ -146,11 +146,26 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
         )
         done = browser.get("/reports?tax_year=2027")
         downloaded = browser.get_bytes("/reports/files/capital-gains.csv?tax_year=2026")
+        complete_page = browser.get("/reports/complete?tax_year=2026")
+        complete_csv = browser.get_bytes("/reports/files/complete.csv?tax_year=2026")
         ledgers = browser.get("/reports/ledgers?tax_year=2026")
     finally:
         httpd.shutdown()
         thread.join(timeout=5)
         httpd.server_close()
+    assert "Open the complete tax report" in page
+    assert "SA108 boxes" in complete_page
+    assert "TR3 income" in complete_page
+    assert "Capital gains disposals by asset" in complete_page
+    assert "Income by type" in complete_page
+    assert "Other gains" in complete_page
+    assert "Kept separate from capital gains." in complete_page
+    assert "End-of-year holdings" in complete_page
+    assert "Valuation method" in complete_page
+    assert "Unconfirmed" in complete_page
+    assert b"\r" not in complete_csv
+    assert b"Unconfirmed" in complete_csv
+    assert b"SA108" in complete_csv
     assert "2026/27 (Ongoing)" in page
     assert "Mark as done" in page
     assert "Ready to file" in page

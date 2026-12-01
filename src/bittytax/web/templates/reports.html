@@ -126,6 +126,9 @@
     <p><a href="{{ view.transactions_href }}">View transactions</a></p>
     <h2>Reports</h2>
     <p class="banner">{{ view.banner }}</p>
+    <p>
+        <a href="/reports/complete?tax_year={{ view.period.year }}{% if view.period.kind == 'custom' %}&period=custom&start={{ view.period.start }}&end={{ view.period.end }}{% endif %}">Open the complete tax report</a>
+    </p>
     <table>
         <thead>
             <tr>

@@ -7,7 +7,7 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from .rules import load_sa108
+from .rules import load_rules, load_sa108
 
 _BANNER = "AWAITING TAX REVIEW"
 
@@ -26,6 +26,7 @@ def sa108_view(
     summary = report.get("summary") or {}
     boxes = [_box(item, summary) for item in spec.get("boxes", []) if isinstance(item, dict)]
     _fill_loss_boxes(boxes, losses or {})
+    _fill_method_statement(boxes, ending_year)
     _fill_disposal_boxes(boxes, list(report.get("disposals") or []))
     _fill_claim_code(boxes, claim_codes or [])
     _fill_estimates(boxes, rows or [])
@@ -111,6 +112,25 @@ def estimates_flag(rows: Sequence[Mapping[str, Any]]) -> str:
         if _priced_from_a_source(row):
             return "X"
     return ""
+
+
+def method_statement_text(ending_year: int) -> str:
+    """The recorded USD to GBP method, for box 54 and the year bundle."""
+    rules = load_rules(ending_year) or {}
+    sterling = ((rules.get("desk_review") or {}).get("sterling") or {}).get("method") or ""
+    text = " ".join(str(sterling).split())
+    if text:
+        return text
+    return " ".join(str((rules.get("valuation") or {}).get("method") or "").split())
+
+
+def _fill_method_statement(boxes: List[Dict[str, str]], ending_year: int) -> None:
+    statement = method_statement_text(ending_year)
+    if not statement:
+        return
+    for box in boxes:
+        if box["box"] == "54":
+            box["value"] = statement
 
 
 def _priced_from_a_source(row: Mapping[str, Any]) -> bool:

@@ -13,7 +13,7 @@ import io
 import json
 import os
 import shutil
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -381,6 +381,30 @@ def usd_gbp_rates(root: Path) -> Dict[str, Decimal]:
         for day, rate in _csv_rates(_rates_path(root, path_text)).items():
             found.setdefault(day, rate)
     return found
+
+
+def usd_gbp_on_or_before(
+    rates: Mapping[str, Decimal], day: str, max_back: int = 14
+) -> Tuple[Optional[Decimal], str]:
+    """The rate on ``day``, or the nearest earlier day that has a rate.
+
+    Bank of England spot rates are published on business days. A weekend or
+    Bank holiday uses the previous business day's rate, taken from the local
+    rates already loaded. Nothing is fetched from the network.
+    """
+    text = str(day or "").strip()[:10]
+    if not text:
+        return None, ""
+    try:
+        start = date.fromisoformat(text)
+    except ValueError:
+        return None, ""
+    for offset in range(0, max(0, max_back) + 1):
+        current = (start - timedelta(days=offset)).isoformat()
+        rate = rates.get(current)
+        if rate is not None:
+            return rate, current
+    return None, ""
 
 
 def _rates_path(root: Path, text: str) -> Path:

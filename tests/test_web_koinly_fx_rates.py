@@ -94,3 +94,16 @@ def test_totals_blank_when_no_rates(tmp_path: Path) -> None:
     box = next(item for item in board["totals"] if item["id"] == "box|13.4")
     assert box["koinly"] == ""
     assert box["reason"] == "no FX rate"
+
+
+def test_weekend_uses_the_previous_business_day_rate(tmp_path: Path) -> None:
+    """Saturday 7 June 2025 uses Friday's Bank of England rate."""
+    store_report_files(
+        tmp_path, 2026, {"capital_gains": _capital("ABC", "2025-06-07", "weekend trade")}
+    )
+    _save_rates(tmp_path, "usd-gbp-rates.csv", "date,rate\n2025-06-06,0.80\n")
+    board = compare_desk(_Desk(tmp_path, [], _empty_report()), 2026, Decimal("1"))
+    row = next(item for item in board["rows"] if item["asset"] == "ABC")
+    assert row["koinly"] == "40.00"
+    assert row["rate"] == "0.80"
+    assert row["rate_date"] == "2025-06-06"

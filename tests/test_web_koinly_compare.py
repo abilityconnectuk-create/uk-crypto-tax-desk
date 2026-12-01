@@ -215,7 +215,7 @@ def test_rows_are_converted_lined_up_and_given_a_reason(tmp_path: Path) -> None:
     assert totals["13.4"]["desk"]
     assert totals["13.4"]["koinly"]
     assert "difference" in totals["13.4"]
-    assert totals["17"]["desk"] == "16.00"
+    assert totals["17"]["desk"] == "36.00"
     assert totals["17"]["koinly"] == "16.00"
     assert "Unconfirmed" in board["banner"]
     text = comparison_csv(board)

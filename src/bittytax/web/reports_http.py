@@ -33,8 +33,14 @@ from .loss_ledgers import (
     miscellaneous_for,
     schedule_claims,
 )
-from .report_files import formats_for, known_slug, load_bundle, render_download
-from .report_io import pence
+from .report_files import (
+    complete_report,
+    formats_for,
+    known_slug,
+    load_bundle,
+    render_download,
+)
+from .report_io import BANNER, pence
 from .reports_desk import mark_done, page_model, resolve_period, tax_years
 
 _FILE = re.compile(r"^/reports/files/([a-z-]+)\.(csv|xlsx|pdf)$")
@@ -49,6 +55,9 @@ def dispatch(handler: Any, desk: Any, method: str, path: str) -> None:
     """Serve one reports route, or a plain 404."""
     if path == "/reports" and method == "GET":
         _page(handler, desk)
+        return
+    if path == "/reports/complete" and method == "GET":
+        _complete_page(handler, desk)
         return
     if path == "/reports/done" and method == "POST":
         _done(handler, desk)
@@ -111,6 +120,34 @@ def _page(handler: Any, desk: Any) -> None:
         render,
         title="Tax reports",
         section="reports",
+    )
+
+
+def _complete_page(handler: Any, desk: Any) -> None:
+    period = _period(handler, desk)
+    year = int(period["year"])
+    bundle = load_bundle(desk, period["start"], period["end"], year)
+    view = complete_report(bundle)
+    view["banner"] = BANNER
+    view["period"] = {
+        "kind": period["kind"],
+        "year": year,
+        "start": (
+            period["start"].isoformat()
+            if hasattr(period["start"], "isoformat")
+            else str(period["start"])
+        ),
+        "end": (
+            period["end"].isoformat() if hasattr(period["end"], "isoformat") else str(period["end"])
+        ),
+        "label": period["label"],
+    }
+    handler._page(
+        "complete.html",
+        "Complete tax report",
+        section="reports",
+        tax_year=year,
+        view=view,
     )
 
 

@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import bisect
 import json
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .errors import DeskError
 from .events import append_event, append_events
@@ -133,6 +133,177 @@ def decide(desk: Any, out_id: str, in_id: str, action: str, who: str) -> Dict[st
     if found is None:
         raise DeskError("Those two rows are not a suggested pair.")
     return _accept(desk, found, who, "accept")
+
+
+_WITHDRAWALS = {"Withdrawal", "crypto_withdrawal"}
+
+
+def paired_ids(desk: Any) -> Set[str]:
+    """Row ids already accepted as an own-wallet transfer pair."""
+    active, _rejected = _state(_read_log(desk.root))
+    return _used(active)
+
+
+def needs_tag(
+    rows: Sequence[Mapping[str, Any]], matched_ids: Optional[Set[str]] = None
+) -> List[Dict[str, str]]:
+    """Unpaired untagged withdrawals. They are not a sale and not a transfer."""
+    used = matched_ids or set()
+    found: List[Dict[str, str]] = []
+    for row in rows:
+        ident = str(row.get("id") or "")
+        if ident and ident in used:
+            continue
+        kind = str(row.get("type") or "")
+        outgoing = bool(row.get("sell_asset")) and not row.get("buy_asset")
+        if kind not in _WITHDRAWALS and not (kind == "_Needs-Review" and outgoing):
+            continue
+        if str(row.get("tag") or "").strip():
+            continue
+        found.append(
+            {
+                "id": ident,
+                "kind": "needs your tag",
+                "asset": str(row.get("sell_asset") or row.get("asset") or ""),
+                "when": str(row.get("timestamp") or row.get("date") or ""),
+                "detail": ("Untagged withdrawal. Needs your tag. " "Tax figures are provisional."),
+                "status": "open",
+            }
+        )
+    return found
+
+
+_OUT_AND_BACK_DAYS = 45
+
+
+def out_and_back_pairs(
+    rows: Sequence[Mapping[str, Any]], window_days: int = _OUT_AND_BACK_DAYS
+) -> List[Dict[str, Any]]:
+    """Linked out-and-back moves for review. Tax treatment is not changed."""
+    groups: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    order: List[Tuple[str, str, str]] = []
+    for row in rows:
+        side, asset, qty = _flow(row)
+        if not side or not asset or qty <= 0:
+            continue
+        wallet = str(row.get("wallet") or "").strip()
+        if not wallet:
+            continue
+        counterparty = _counterparty(row, side)
+        if not counterparty:
+            continue
+        key = (wallet.casefold(), counterparty, asset)
+        if key not in groups:
+            order.append(key)
+            groups[key] = {"out": [], "in": [], "wallet": wallet, "counterparty": ""}
+        if not groups[key]["counterparty"]:
+            groups[key]["counterparty"] = _counterparty_display(row, side)
+        groups[key][side].append(row)
+    found: List[Dict[str, Any]] = []
+    for key in order:
+        parts = groups[key]
+        pair = _linked_pair(
+            parts["out"],
+            parts["in"],
+            (str(parts["wallet"]), str(parts["counterparty"]), key[2]),
+            window_days,
+        )
+        if pair is not None:
+            found.append(pair)
+    return found
+
+
+def _linked_pair(
+    outgoing: Sequence[Mapping[str, Any]],
+    incoming: Sequence[Mapping[str, Any]],
+    key: Tuple[str, str, str],
+    window_days: int,
+) -> Optional[Dict[str, Any]]:
+    if not outgoing or not incoming:
+        return None
+    out_qty = sum((_flow(row)[2] for row in outgoing), Decimal(0))
+    in_qty = sum((_flow(row)[2] for row in incoming), Decimal(0))
+    if out_qty != in_qty:
+        return None
+    days = [_flow_day(row) for row in list(outgoing) + list(incoming)]
+    dated = [day for day in days if day]
+    if not dated:
+        return None
+    span = (max(dated) - min(dated)).days
+    if span > window_days:
+        return None
+    wallet, counterparty, asset = key
+    legs = []
+    for side, group in (("out", outgoing), ("in", incoming)):
+        for row in group:
+            _side, _asset, qty = _flow(row)
+            legs.append(
+                {
+                    "id": str(row.get("id") or ""),
+                    "side": side,
+                    "date": str(row.get("date") or row.get("timestamp") or "")[:10],
+                    "quantity": f"{qty}",
+                    "type": str(row.get("type") or ""),
+                    "tag": str(row.get("tag") or ""),
+                }
+            )
+    return {
+        "kind": "out-and-back",
+        "asset": asset,
+        "wallet": wallet,
+        "counterparty": counterparty,
+        "quantity": f"{out_qty}",
+        "start": min(dated).isoformat(),
+        "end": max(dated).isoformat(),
+        "legs": legs,
+        "review_only": True,
+        "detail": (
+            "Linked out-and-back pair for review. "
+            "Tax treatment is unchanged. Existing tags stay as imported."
+        ),
+        "status": "open",
+    }
+
+
+def _flow(row: Mapping[str, Any]) -> Tuple[str, str, Decimal]:
+    kind = str(row.get("type") or "")
+    if kind.startswith("_") and kind != "_Needs-Review":
+        return "", "", Decimal(0)
+    if kind in {"Trade", "Gift", "Gift-Sent", "Gift-Received", "Lost", "Spend", "Donation"}:
+        return "", "", Decimal(0)
+    sold = str(row.get("sell_asset") or "").strip()
+    bought = str(row.get("buy_asset") or "").strip()
+    sell_qty = _decimal(row.get("sell_quantity") or row.get("quantity") or row.get("amount"))
+    buy_qty = _decimal(row.get("buy_quantity") or row.get("quantity") or row.get("amount"))
+    if sold and not bought and sell_qty > 0:
+        return "out", sold, sell_qty
+    if bought and not sold and buy_qty > 0:
+        return "in", bought, buy_qty
+    return "", "", Decimal(0)
+
+
+def _counterparty_display(row: Mapping[str, Any], side: str) -> str:
+    if side == "out":
+        text = str(row.get("recipient") or row.get("tx_dest") or row.get("destination") or "")
+    else:
+        text = str(row.get("sender") or row.get("tx_src") or row.get("source") or "")
+    return text.strip()
+
+
+def _counterparty(row: Mapping[str, Any], side: str) -> str:
+    if side == "out":
+        text = str(row.get("recipient") or row.get("tx_dest") or row.get("destination") or "")
+    else:
+        text = str(row.get("sender") or row.get("tx_src") or row.get("source") or "")
+    return text.strip().casefold()
+
+
+def _flow_day(row: Mapping[str, Any]) -> Optional[date]:
+    text = str(row.get("date") or row.get("timestamp") or "").strip()[:10]
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def propose(rows: Sequence[Mapping[str, Any]], settings: Mapping[str, Any]) -> List[Dict[str, Any]]:
@@ -404,12 +575,18 @@ def _score(
     diff = abs(out_qty - in_qty)
     limit = max(absolute, (out_qty * percent / Decimal(100)))
     limit = max(limit, fee)
-    if diff > limit:
+    left_hash = _norm_hash(left.get("tx_hash"))
+    right_hash = _norm_hash(right.get("tx_hash"))
+    hash_clash = bool(left_hash and right_hash and left_hash != right_hash)
+    if diff > limit or hash_clash:
         return None
     closeness = 0 if window == 0 else 40 * (window - delta) / window
     amount_score = 50 if diff == 0 else 30
     score = int(closeness + amount_score + 10)
     reason = "same asset, amount inside the fee tolerance, inside the time window"
+    if left_hash and right_hash:
+        score = min(100, score + 40)
+        reason += ", same transaction hash"
     return score, reason
 
 
@@ -432,6 +609,15 @@ def _when(text: str) -> Optional[datetime]:
         return datetime.strptime(cleaned, "%Y-%m-%d %H:%M:%S")
     except ValueError:
         return None
+
+
+def _norm_hash(value: object) -> str:
+    text = str(value or "").strip().casefold()
+    if text.startswith("0x"):
+        text = text[2:]
+    if len(text) < 16 or any(char not in "0123456789abcdef" for char in text):
+        return ""
+    return text
 
 
 def _decimal(value: object) -> Decimal:

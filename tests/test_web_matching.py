@@ -11,7 +11,14 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
-from bittytax.web.matching import decide, match_view, propose, save_settings
+from bittytax.web.matching import (
+    decide,
+    match_view,
+    needs_tag,
+    out_and_back_pairs,
+    propose,
+    save_settings,
+)
 from bittytax.web.server import bind_server
 from bittytax.web.store import Desk
 
@@ -58,6 +65,7 @@ def _line(
     value: str,
     note: str,
     side: str,
+    tx_hash: str = "",
 ) -> list:
     sent = ["", "", ""]
     received = ["", "", ""]
@@ -84,7 +92,7 @@ def _line(
         "",
         "",
         "",
-        note,
+        tx_hash,
         note,
     ]
 
@@ -237,3 +245,218 @@ def test_accept_and_reject_are_on_the_page(tmp_path: Path) -> None:
     assert "Reject" in page
     assert "Unmatch" in page
     assert "not a new tax rule" in page
+
+
+_HASH_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+_HASH_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+
+def test_matching_hash_raises_the_score_and_a_mismatch_is_refused(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    payload = _csv(
+        [
+            _line(
+                "2025-07-01 10:00:00",
+                "crypto_withdrawal",
+                "",
+                "Wallet Alpha",
+                "1",
+                "ETH",
+                "100",
+                "sample out",
+                "out",
+                _HASH_A,
+            ),
+            _line(
+                "2025-07-01 10:05:00",
+                "crypto_deposit",
+                "",
+                "Wallet Beta",
+                "1",
+                "ETH",
+                "100",
+                "sample in",
+                "in",
+                _HASH_A,
+            ),
+        ]
+    )
+    desk.import_bytes("pairs.csv", payload)
+    matched = propose(
+        desk.all_rows(),
+        {
+            "window_hours": 48,
+            "fee_percent": "2",
+            "fee_abs": "0",
+            "auto_score": 80,
+            "suggest_score": 50,
+        },
+    )
+    assert len(matched) == 1
+    assert matched[0]["score"] >= 80
+    assert "same transaction hash" in matched[0]["reason"]
+
+    clash = _csv(
+        [
+            _line(
+                "2025-07-01 10:00:00",
+                "crypto_withdrawal",
+                "",
+                "Wallet Alpha",
+                "1",
+                "ETH",
+                "100",
+                "sample out",
+                "out",
+                _HASH_A,
+            ),
+            _line(
+                "2025-07-01 10:05:00",
+                "crypto_deposit",
+                "",
+                "Wallet Beta",
+                "1",
+                "ETH",
+                "100",
+                "sample in",
+                "in",
+                _HASH_B,
+            ),
+        ]
+    )
+    other = Desk(tmp_path / "mismatch")
+    other.import_bytes("pairs.csv", clash)
+    found = propose(
+        other.all_rows(),
+        {
+            "window_hours": 48,
+            "fee_percent": "2",
+            "fee_abs": "0",
+            "auto_score": 80,
+            "suggest_score": 50,
+        },
+    )
+    assert not found
+
+
+def test_untagged_withdrawal_is_queued_for_a_tag(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    payload = _csv(
+        [
+            _line(
+                "2025-07-01 10:00:00",
+                "crypto_withdrawal",
+                "",
+                "Wallet Alpha",
+                "1",
+                "ETH",
+                "100",
+                "unpaired sample",
+                "out",
+            )
+        ]
+    )
+    desk.import_bytes("lone.csv", payload)
+    imported = desk.all_rows()
+    assert imported[0]["type"] == "_Needs-Review"
+    rows = needs_tag(imported, set())
+    assert rows
+    assert rows[0]["asset"] == "ETH"
+    assert "provisional" in rows[0]["detail"].casefold()
+    untagged = needs_tag(
+        [
+            {
+                "id": "w1",
+                "type": "Withdrawal",
+                "tag": "",
+                "sell_asset": "ETH",
+                "date": "2025-07-01",
+            }
+        ],
+        set(),
+    )
+    assert len(untagged) == 1
+    tagged = needs_tag(
+        [
+            {
+                "id": "1",
+                "type": "Withdrawal",
+                "tag": "own_wallet_transfer",
+                "sell_asset": "ETH",
+                "date": "2025-07-01",
+            }
+        ],
+        set(),
+    )
+    assert not tagged
+
+
+def test_out_and_back_pair_is_for_review_only() -> None:
+    rows = [
+        {
+            "id": "o1",
+            "type": "Withdrawal",
+            "tag": "",
+            "wallet": "Sample wallet",
+            "sell_asset": "TOKEN",
+            "sell_quantity": "100",
+            "date": "2025-02-01",
+            "recipient": "Counterparty A",
+        },
+        {
+            "id": "o2",
+            "type": "Withdrawal",
+            "tag": "",
+            "wallet": "Sample wallet",
+            "sell_asset": "TOKEN",
+            "sell_quantity": "200",
+            "date": "2025-02-02",
+            "recipient": "Counterparty A",
+        },
+        {
+            "id": "i1",
+            "type": "Deposit",
+            "tag": "Staking-Reward",
+            "wallet": "Sample wallet",
+            "buy_asset": "TOKEN",
+            "buy_quantity": "300",
+            "date": "2025-03-01",
+            "sender": "Counterparty A",
+        },
+    ]
+    original_tag = rows[2]["tag"]
+    pairs = out_and_back_pairs(rows)
+    assert len(pairs) == 1
+    item = pairs[0]
+    assert item["asset"] == "TOKEN"
+    assert item["quantity"] == "300"
+    assert item["review_only"] is True
+    assert item["wallet"] == "Sample wallet"
+    assert item["counterparty"] == "Counterparty A"
+    assert "unchanged" in item["detail"].casefold()
+    assert {leg["id"] for leg in item["legs"]} == {"o1", "o2", "i1"}
+    assert any(leg["tag"] == "Staking-Reward" for leg in item["legs"])
+    assert rows[2]["tag"] == original_tag == "Staking-Reward"
+    # A late return, more than 45 days after the withdrawal, is not linked.
+    late = [
+        {
+            "id": "o3",
+            "type": "Withdrawal",
+            "wallet": "Sample wallet",
+            "sell_asset": "TOKEN",
+            "sell_quantity": "40",
+            "date": "2025-01-01",
+            "recipient": "Counterparty B",
+        },
+        {
+            "id": "i2",
+            "type": "Deposit",
+            "tag": "Staking-Reward",
+            "wallet": "Sample wallet",
+            "buy_asset": "TOKEN",
+            "buy_quantity": "40",
+            "date": "2025-02-20",
+            "sender": "Counterparty B",
+        },
+    ]
+    assert not out_and_back_pairs(late)

@@ -155,3 +155,16 @@ def _report(proceeds: str, gains: str) -> Dict[str, Any]:
             },
         ],
     }
+
+
+def test_box_54_records_the_bank_of_england_method() -> None:
+    view = sa108_view(_report(proceeds="1.00", gains="1.00"), 2026)
+    assert view is not None
+    amounts = {box["box"]: box["value"] for box in view["boxes"]}
+    assert "XUDLUSS" in amounts["54"]
+    assert "previous business day" in amounts["54"]
+    later = sa108_view(_report(proceeds="1.00", gains="1.00"), 2027)
+    assert later is not None
+    stub = {box["box"]: box["value"] for box in later["boxes"]}["54"]
+    assert "XUDLUSS" in stub
+    assert "not a new determination" in stub

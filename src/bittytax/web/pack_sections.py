@@ -74,6 +74,12 @@ def method_statement(tax_year: int) -> str:
             "A USD total is not converted at one year-end rate."
         ),
         (
+            "USD amounts use the Bank of England daily spot rate XUDLUSS on the "
+            "transaction date, or the previous business day for a weekend or a "
+            "Bank holiday. The method is recorded in the year bundle and on "
+            "SA108 box 54."
+        ),
+        (
             "Pooling: one section 104 pool for each asset. "
             "Stablecoins, including USDT, USDC, USDF and RLUSD, are not merged."
         ),

@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..config import config
-from .desk_settings import usd_gbp_rates
+from .desk_settings import usd_gbp_on_or_before, usd_gbp_rates
 from .errors import DeskError
 from .koinly_csv import read_report_rows, report_body
 from .koinly_reconcile import load_tolerance
-from .report_files import income_lines, load_bundle, sa108_totals
+from .report_files import income_lines, load_bundle, other_gain_lines, sa108_totals
 from .report_io import (
     BANNER,
     money,
@@ -865,6 +865,7 @@ def _desk_boxes(bundle: Mapping[str, Any], year: int) -> Dict[str, str]:
     found = {number: amount for number, _label, amount in sa108_totals(bundle)}
     lines = income_lines(bundle)
     gross = sum((money(row.get("amount")) for row in lines), Decimal(0))
+    gross += sum((money(row.get("amount")) for row in other_gain_lines(bundle)), Decimal(0))
     fees = sum((money(row.get("expenses") or row.get("fees")) for row in lines), Decimal(0))
     found["17"] = pence(gross)
     found["18"] = pence(fees)
@@ -897,8 +898,6 @@ def _desk_rows(slug: str, bundle: Mapping[str, Any]) -> List[Dict[str, Any]]:
             for row in income_lines(bundle)
         ]
     if slug == "other-gains":
-        from .report_files import other_gain_lines  # pylint: disable=import-outside-toplevel
-
         return [
             {
                 "date": str(row.get("date") or "")[:10],
@@ -974,7 +973,9 @@ def _parse_rows(
         if slug == "holdings":
             usd = _money_cell(raw, "cost", "cost basis", "cost basis (usd)")
         if slug == "income":
-            usd = _money_cell(raw, "amount", "value", "gain", "net value")
+            usd = _money_cell(raw, "value", "net value", "gain", "amount")
+        if slug == "other-gains":
+            usd = _money_cell(raw, "gain", "value", "net value", "amount")
         gbp, rate, rate_day = _convert(usd, day, currency, rates)
         rows.append(
             {
@@ -1031,7 +1032,7 @@ def _parse_hmrc(
 
 def _boxes_from_rows(loaded: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
     all_gains = list(loaded.get("capital-gains") or [])
-    all_income = list(loaded.get("income") or [])
+    all_income = list(loaded.get("income") or []) + list(loaded.get("other-gains") or [])
     gains = [row for row in all_gains if row.get("gbp") not in (None, "")]
     income = [row for row in all_income if row.get("gbp") not in (None, "")]
     proceeds = Decimal(0)
@@ -1080,10 +1081,10 @@ def _convert(
 ) -> Tuple[Optional[Decimal], str, str]:
     if currency == "GBP":
         return amount.quantize(Decimal("0.01")), "1", day
-    rate = rates.get(day)
+    rate, rate_day = usd_gbp_on_or_before(rates, day)
     if rate is None:
         return None, "", day
-    return (amount * rate).quantize(Decimal("0.01")), show_rate(rate), day
+    return (amount * rate).quantize(Decimal("0.01")), show_rate(rate), rate_day
 
 
 def _find(

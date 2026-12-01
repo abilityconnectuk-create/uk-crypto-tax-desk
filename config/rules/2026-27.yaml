@@ -313,8 +313,13 @@ desk_review:
     confirmed: false
     manual: CRYPTO23000
     method: >
-      Value each event in GBP at the time it happens. Store the price and
-      the foreign-exchange source. Do not convert a USD total at one year-end rate.
+      Value each event in GBP at the time it happens. Convert a USD amount
+      with the Bank of England daily spot rate XUDLUSS on the transaction
+      date, or the previous business day when that date is a weekend or
+      a Bank holiday. Store the price and the rate source. Do not convert
+      a USD total at one year-end rate. Record this method in the year
+      bundle and on SA108 box 54. Tilly ruling 1 Dec 2026, approved by
+      Mark 1 Dec 2026. This stub is not a new determination.
     sources:
       - title: CRYPTO23000
         url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto23000
@@ -332,6 +337,22 @@ desk_review:
     sources:
       - title: CRYPTO22200
         url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22200
+  withdrawals:
+    label: awaiting tax review
+    confirmed: false
+    manual: CRYPTO22100
+    note: >
+      Auto-pair a withdrawal with a matching deposit into the user's
+      own wallets: same asset; the transaction hash when both sides
+      have it; amount within the fee tolerance; inside the configurable
+      time window. A paired move is not a disposal. An unpaired
+      untagged withdrawal goes on the needs-your-tag queue, linked
+      from Ready to file, and the tax figure is shown as provisional.
+      Do not silently treat it as a sale or as a transfer. Tilly ruling
+      1 Dec 2026, approved by Mark 1 Dec 2026. This stub is not a new determination.
+    sources:
+      - title: CRYPTO22100
+        url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22100
   pooling:
     label: awaiting tax review
     confirmed: false
@@ -359,6 +380,10 @@ desk_review:
       an allowable cost (section 38(1)(c)) and go in box 13.3. Box 13.2 stays
       gross. Swap fees are split in half. Gas paid in a token is a disposal of
       that token.
+      A transfer between the person's own wallets is not a disposal of
+      the amount transferred. Only the token spent as the network fee is
+      a disposal, at market value on that token's own pool. Tilly ruling
+      1 Dec 2026, approved by Mark 1 Dec 2026. This stub is not a new determination.
     sources:
       - title: CRYPTO22150
         url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22150
@@ -384,6 +409,22 @@ desk_review:
       miscellaneous income of the same type. A contract with an FCA-authorised
       broker or on a recognised exchange is capital in SA108 other property,
       boxes 14 to 22.
+      An exchange is unrecognised unless it is listed as recognised in
+      this file. The default is unrecognised, and the desk shows a warning.
+      Leveraged spot remains an ordinary disposal. Futures or margin
+      profit and loss settled in a token such as USDT, including a Koinly
+      other-gains row, goes in the miscellaneous income or loss bucket
+      (SA100 TR3 box 17) and is ring-fenced. It is not a crypto capital
+      gain or loss in boxes 13.4 or 13.5. Combine with capital gains only
+      in the comparison view. Tilly ruling 1 Dec 2026, approved by Mark
+      1 Dec 2026.
+    exchanges:
+      default_recognised: false
+      recognised: []
+      warning: >
+        This exchange is unrecognised. Futures and perpetuals on it are
+        miscellaneous income on SA100 TR3 box 17. Losses are ring-fenced
+        to miscellaneous income only.
     sources:
       - title: CRYPTO10150
         url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto10150

@@ -13,7 +13,9 @@ import json
 import os
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+from .rules import load_rules
 
 LABEL = "confirmed"
 _PENCE = Decimal("0.01")
@@ -23,6 +25,11 @@ PLACEMENT = (
     "boxes 17 and 18. A loss only reduces later miscellaneous income of the same type. "
     "It is not an SA108 crypto figure. A recognised exchange or an FCA-authorised "
     "broker would be capital in SA108 other property, boxes 14 to 22."
+)
+DEFAULT_WARNING = (
+    "This exchange is unrecognised. Futures and perpetuals on it are "
+    "miscellaneous income on SA100 TR3 box 17. Losses are ring-fenced "
+    "to miscellaneous income only."
 )
 
 
@@ -54,17 +61,20 @@ def build_report(
     rows: Sequence[Mapping[str, Any]],
     capital_gains: Decimal,
     treat_as_capital: bool,
+    ending_year: int = 0,
 ) -> Dict[str, Any]:
     """Realised result, trading fees and funding fees, plus an unchanged capital figure."""
+    rules = load_rules(ending_year) if ending_year else None
     realised = Decimal(0)
     trading = Decimal(0)
     funding = Decimal(0)
     other_property = Decimal(0)
     lines: List[Dict[str, str]] = []
+    unrecognised = False
     for row in rows:
         kind = str(row.get("type") or "")
         amount = _amount(row, kind)
-        bucket = _bucket(kind, str(row.get("note") or ""))
+        bucket = _bucket(kind, str(row.get("note") or ""), _venue(row), rules)
         if bucket == "realised":
             realised += amount
         elif bucket == "funding":
@@ -83,6 +93,11 @@ def build_report(
                 "note": str(row.get("note") or ""),
             }
         )
+        if bucket == "realised":
+            unrecognised = True
+    warning = ""
+    if unrecognised:
+        warning = _exchange_warning(rules)
     comparison = capital_gains + realised if treat_as_capital else capital_gains
     fees = trading + funding
     net = realised - fees
@@ -113,6 +128,7 @@ def build_report(
         "confirmed": True,
         "open_question": "",
         "note": PLACEMENT,
+        "warning": warning,
     }
 
 
@@ -128,10 +144,46 @@ def relieve_loss(loss: Decimal, later_income: Decimal) -> Dict[str, str]:
     }
 
 
-def _bucket(kind: str, note: str) -> str:
+def exchange_recognised(name: str, rules: Optional[Mapping[str, Any]]) -> bool:
+    """True only when the exchange is listed as recognised in the year file."""
+    futures = (rules or {}).get("desk_review") or {}
+    if not isinstance(futures, dict):
+        return False
+    exchanges = (futures.get("futures") or {}).get("exchanges") or {}
+    if not isinstance(exchanges, dict):
+        return False
+    wanted = {
+        str(item).strip().casefold()
+        for item in (exchanges.get("recognised") or [])
+        if str(item).strip()
+    }
+    return bool(name) and str(name).strip().casefold() in wanted
+
+
+def _exchange_warning(rules: Optional[Mapping[str, Any]]) -> str:
+    futures = (rules or {}).get("desk_review") or {}
+    exchanges = (futures.get("futures") or {}) if isinstance(futures, dict) else {}
+    warning = ""
+    if isinstance(exchanges, dict):
+        warning = " ".join(str((exchanges.get("exchanges") or {}).get("warning") or "").split())
+    return warning or DEFAULT_WARNING
+
+
+def _venue(row: Mapping[str, Any]) -> str:
+    return str(row.get("wallet") or row.get("exchange") or row.get("venue") or "")
+
+
+def _bucket(
+    kind: str,
+    note: str,
+    venue: str = "",
+    rules: Optional[Mapping[str, Any]] = None,
+) -> str:
     folded = kind.casefold()
     text = note.casefold()
     if "recognised exchange" in text or "fca-authorised" in text or "fca authorised" in text:
+        return "capital_other"
+    if exchange_recognised(venue, rules):
         return "capital_other"
     if folded in {"margin-gain", "margin-loss"}:
         return "realised"
