@@ -228,6 +228,11 @@
                                             <span>Rate used: £{{ view.reference.rate }} per US$1. {{ view.reference.rate_label }}</span>
                                         {% endif %}
                                         {% if line.value %}<span>Gross value: <strong>{{ line.value }}</strong></span>{% endif %}
+                                        {% if line.parts %}
+                                            <ul class="br-groups">
+                                                {% for part in line.parts %}<li>{{ part.label }}: {{ part.value }}</li>{% endfor %}
+                                            </ul>
+                                        {% endif %}
                                         {% if line.source %}<span>Source: {{ line.source }}</span>{% endif %}
                                         {% if line.groups %}
                                             <ul class="br-groups">

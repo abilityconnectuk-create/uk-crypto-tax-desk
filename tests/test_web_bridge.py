@@ -366,6 +366,43 @@ def test_with_the_files_koinly_is_dollars_plus_one_indicative_rate(
     assert income["value"] == "\u00a34.00"
 
 
+def test_futures_venues_line_shows_parts_and_counts_once_in_other_gains(
+    tmp_path: Path, sample: None
+) -> None:
+    del sample
+    (tmp_path / "bridge-reference.json").write_text(json.dumps(_reference()), encoding="utf-8")
+    whatif = {
+        "2025-26": {
+            "e-futures-venues": {
+                "effects": {"other_gains": "-6.00"},
+                "parts": [
+                    {"label": "Venue A", "effect_gbp": "-10.00"},
+                    {"label": "Venue B", "effect_gbp": "4.00"},
+                    {"label": "Broken", "effect_gbp": "x"},
+                ],
+                "status": "confirmed: false",
+                "who": "Tilly",
+                "source": "sample",
+            }
+        }
+    }
+    (tmp_path / "bridge-whatif.json").write_text(json.dumps(whatif), encoding="utf-8")
+    model = bridge.bridge_model(SimpleNamespace(root=tmp_path), _PERIOD)
+    line = _line(model, "e-futures-venues")
+    assert line["section"] == "E"
+    assert line["effect"] == "Other gains (futures, derivatives etc): -\u00a36.00"
+    assert line["parts"] == [
+        {"label": "Venue A", "value": "-\u00a310.00"},
+        {"label": "Venue B", "value": "\u00a34.00"},
+    ]
+    assert _line(model, "e-futures")["effect"] == "\u00a3 effect: not yet run"
+    effects = model["remainder"]["effects"]
+    assert effects["sum"] == ["\u00a30.00", "\u00a30.00", "\u00a30.00", "-\u00a36.00", "\u00a30.00"]
+    other = effects["ruled"][3]
+    assert other["remainder"] == "\u00a30.00"
+    assert other["value"] == "\u00a36.00"
+
+
 def test_legacy_single_effect_without_a_tile_is_listed_but_not_summed() -> None:
     assert bridge.effects_of({"effect_gbp": "-2.50"}) == {"": bridge.Decimal("-2.50")}
     assert bridge.effects_of({"effect_gbp": "1", "tile": "income"}) == {

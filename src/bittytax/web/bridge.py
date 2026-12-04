@@ -444,7 +444,7 @@ def _line(
     review: Mapping[str, Any],
 ) -> Dict[str, Any]:
     line = dict(item)
-    line.update({"rows": [], "groups": [], "count": "", "value": "", "verdict": ""})
+    line.update({"rows": [], "groups": [], "parts": [], "count": "", "value": "", "verdict": ""})
     kind = item.get("kind")
     if kind == "review_primary":
         found = review["primary"]
@@ -482,6 +482,7 @@ def _effect(line: Dict[str, Any], kind: Any, whatif: Optional[Mapping[str, Any]]
             f"{titles.get(key, 'No tile')}: {_gbp(value)}" for key, value in effects.items()
         )
     line["effect_kind"] = "loaded"
+    line["parts"] = effect_parts(loaded)
     line["source"] = str(loaded.get("source") or "")
     if loaded.get("row_count") is not None and not line["count"]:
         line["count"] = str(loaded.get("row_count"))
@@ -489,6 +490,21 @@ def _effect(line: Dict[str, Any], kind: Any, whatif: Optional[Mapping[str, Any]]
         line["status"] = "confirmed"
     if loaded.get("who"):
         line["who"] = str(loaded.get("who"))
+
+
+def effect_parts(loaded: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """Optional ``parts`` [{label, effect_gbp}] shown under a line; display only, not summed."""
+    raw = loaded.get("parts")
+    if not isinstance(raw, list):
+        return []
+    parts = []
+    for item in raw:
+        if not isinstance(item, Mapping) or _dec(item.get("effect_gbp")) is None:
+            continue
+        parts.append(
+            {"label": str(item.get("label") or ""), "value": _gbp(_dec(item.get("effect_gbp")))}
+        )
+    return parts
 
 
 def effects_of(loaded: Mapping[str, Any]) -> Dict[str, Decimal]:

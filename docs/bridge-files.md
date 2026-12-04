@@ -53,7 +53,9 @@ minus the live desk, measured on its own against the live desk. A line without a
 Tiles are `capital_gains`, `income`, `costs`, `other_gains` and `gifts`. A line can carry one
 tile or several, for example income and capital gains. The older form, a single `effect_gbp`
 with an optional `tile`, still works; an effect with no tile is listed but left out of the
-sums.
+sums. An optional `parts` list, `[{"label": "<text>", "effect_gbp": "<decimal string>"}]`,
+shows a breakdown under the line (for example one amount per venue); it is display only and
+the sums use `effects`.
 
 Section F shows, per tile:
 

@@ -192,6 +192,16 @@ _LINES: Tuple[Dict[str, Any], ...] = (
         "refs": (),
         "status": "accountant to confirm",
     },
+    {
+        "id": "e-futures-venues",
+        "section": "E",
+        "title": "Futures venues not in the desk records",
+        "detail": (
+            "Futures results from venues whose rows are not in the desk records, added as"
+            " miscellaneous income in the Other gains tile. No capital effect."
+        ),
+        "refs": (),
+    },
 )
 
 
