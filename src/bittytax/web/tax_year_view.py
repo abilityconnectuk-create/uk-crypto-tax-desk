@@ -79,7 +79,7 @@ def figure_cells(
     query: str,
     tile: Optional[Mapping[str, Any]] = None,
     gifts: Optional[Mapping[str, Any]] = None,
-) -> Dict[str, Dict[str, str]]:
+) -> Dict[str, Dict[str, Any]]:
     """The five figure cells and the disposal cost line, as pounds. Missing is an em dash.
 
     ``tile`` holds the display-only costs: ``fees`` (fees and allowable expenses, no cost
@@ -101,18 +101,39 @@ def figure_cells(
         "gifts": f"/reports/files/gifts.csv?{query}",
         "disposal_costs": f"/reports/files/capital-gains.csv?{query}",
     }
-    cells = {}
+    cells: Dict[str, Dict[str, Any]] = {}
     for key, href in links.items():
         amount = _amount(shown.get(key))
         tone = ""
         if amount is not None and amount < 0:
             tone = "neg"
         cells[key] = {"value": money_label(amount), "tone": tone, "href": href}
+    if tile is not None:
+        cells["costs"]["parts"] = _cost_parts(tile)
     if gifts is not None:
         count = int(gifts.get("count") or 0)
         cells["gifts"]["href"] = "#ty-gift-rows"
         cells["gifts"]["count"] = f"{count} row{'' if count == 1 else 's'}"
     return cells
+
+
+_COST_PARTS = (
+    ("disposal_fees", "Fees on disposals", ""),
+    (
+        "transfer_fees",
+        "Network fees on transfers (disposal of fee token)",
+        "Already counted in gains as a small disposal; shown here for comparison with Koinly only.",
+    ),
+    ("income_futures", "Income and futures expenses", ""),
+)
+
+
+def _cost_parts(tile: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """The three sub-lines under the costs tile total."""
+    return [
+        {"label": label, "value": money_label(_amount(tile.get(key))), "note": note}
+        for key, label, note in _COST_PARTS
+    ]
 
 
 def report_rows(downloads: Sequence[Mapping[str, Any]], query: str) -> Dict[str, Any]:

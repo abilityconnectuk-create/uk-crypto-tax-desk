@@ -124,6 +124,17 @@ def test_the_costs_cell_uses_the_fees_only_tile() -> None:
     figures = {"costs": "1799.00", "capital_gains": "20.00"}
     cells = figure_cells(figures, "tax_year=2026", {"fees": "9.75", "disposal_costs": "1789.25"})
     assert cells["costs"]["value"] == "\u00a39.75"
+    tile = {"fees": "9.75", "disposal_fees": "2.50", "transfer_fees": "0.75"}
+    tile["income_futures"] = "6.50"
+    parts = figure_cells(figures, "tax_year=2026", tile)["costs"]["parts"]
+    assert [part["label"] for part in parts] == [
+        "Fees on disposals",
+        "Network fees on transfers (disposal of fee token)",
+        "Income and futures expenses",
+    ]
+    assert [part["value"] for part in parts] == ["\u00a32.50", "\u00a30.75", "\u00a36.50"]
+    assert parts[1]["note"].startswith("Already counted in gains as a small disposal")
+    assert not parts[0]["note"]
     assert cells["disposal_costs"]["value"] == "\u00a31,789.25"
     assert cells["disposal_costs"]["href"] == "/reports/files/capital-gains.csv?tax_year=2026"
     assert figure_cells(figures, "tax_year=2026")["costs"]["value"] == "\u00a31,799.00"

@@ -164,7 +164,13 @@ def test_the_costs_tile_is_fees_only_and_cost_basis_has_its_own_line(
         "all_rows": [],
     }
     tile = tile_costs(bundle)
-    assert tile == {"fees": "9.75", "disposal_costs": "100.00"}
+    assert tile == {
+        "fees": "9.75",
+        "disposal_fees": "2.50",
+        "transfer_fees": "0.75",
+        "income_futures": "6.50",
+        "disposal_costs": "100.00",
+    }
     assert bundle_figures(bundle)["costs"] == "109.00"
 
 
@@ -265,6 +271,8 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     assert "31 Jan 2028" in page
     assert "Allowable cost of disposals (s104 / matched)" in page
     assert "Fees and allowable expenses only" in page
+    assert "Network fees on transfers (disposal of fee token)" in page
+    assert "Already counted in gains as a small disposal; shown here for comparison" in page
     assert "Gifts received are acquisitions and are not counted." in page
     assert 'href="#ty-gift-rows"' in page
     assert "No gifts sent, donations or lost or stolen assets in this period." in page

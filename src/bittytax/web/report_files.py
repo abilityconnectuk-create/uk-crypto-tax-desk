@@ -685,39 +685,55 @@ _TRANSFER_TYPES = frozenset(
 )
 
 
-def _fees_only(bundle: Mapping[str, Any]) -> Decimal:
-    """Return the total fees for a bundle, excluding disposal costs.
+def _fee_parts(bundle: Mapping[str, Any]) -> Dict[str, Decimal]:
+    """Fees split three ways for the costs tile. No disposal cost basis.
 
-    This mirrors :func:`_costs` but omits the disposal ``cost`` (keeping disposal
-    ``fees``), and additionally counts fees on transfer rows. Trade and sell fees
-    are already captured through disposal fees, so only transfer rows are added
+    ``disposal_fees`` are fees on disposals. ``transfer_fees`` are network fees on transfer
+    rows; each is already in the gains as a small disposal of the fee token and is shown for
+    comparison with Koinly only. ``income_futures`` are income expenses plus futures trading
+    and funding fees. Trade and sell fees sit in disposal fees, so only transfer rows are read
     from ``rows``.
     """
-    total = Decimal(0)
-    for row in bundle.get("disposals") or []:
-        total += money(row.get("fees"))
-    for row in _income_lines(bundle):
-        total += money(row.get("expenses") or row.get("fees"))
+    disposal_fees = sum(
+        (money(row.get("fees")) for row in bundle.get("disposals") or []), Decimal(0)
+    )
+    income_futures = sum(
+        (money(row.get("expenses") or row.get("fees")) for row in _income_lines(bundle)),
+        Decimal(0),
+    )
     futures = futures_report(list(bundle.get("rows") or []), Decimal(0), False)
-    total += money(futures.get("trading_fees")) + money(futures.get("funding_fees"))
+    income_futures += money(futures.get("trading_fees")) + money(futures.get("funding_fees"))
+    transfer_fees = Decimal(0)
     for row in bundle.get("rows") or []:
-        row_type = str(row.get("type") or "").casefold()
-        if row_type in _TRANSFER_TYPES:
-            total += money(row.get("fee_value") or row.get("fees"))
-    return total
+        if str(row.get("type") or "").casefold() in _TRANSFER_TYPES:
+            transfer_fees += money(row.get("fee_value") or row.get("fees"))
+    return {
+        "disposal_fees": disposal_fees,
+        "transfer_fees": transfer_fees,
+        "income_futures": income_futures,
+    }
+
+
+def _fees_only(bundle: Mapping[str, Any]) -> Decimal:
+    """The costs tile total: the three fee parts added together, without disposal cost."""
+    return sum(_fee_parts(bundle).values(), Decimal(0))
 
 
 def tile_costs(bundle: Mapping[str, Any]) -> Dict[str, str]:
-    """Return display figures for the tax year page.
+    """Display figures for the tax year page: the fees total, its three parts and cost basis.
 
     These figures are for display only; they are not used by exports or the done
     snapshot.
     """
+    parts = _fee_parts(bundle)
     disposal_costs = Decimal(0)
     for row in bundle.get("disposals") or []:
         disposal_costs += money(row.get("cost"))
     return {
-        "fees": pence(_fees_only(bundle)),
+        "fees": pence(sum(parts.values(), Decimal(0))),
+        "disposal_fees": pence(parts["disposal_fees"]),
+        "transfer_fees": pence(parts["transfer_fees"]),
+        "income_futures": pence(parts["income_futures"]),
         "disposal_costs": pence(disposal_costs),
     }
 
