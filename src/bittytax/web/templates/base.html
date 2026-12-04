@@ -23,25 +23,12 @@
                         </svg>
                     </span>
                     <span class="brand-name">UK Crypto Tax Desk</span>
+                    <span class="beta-pill">Local</span>
                 </a>
                 <nav>
                     <a href="/" {% if section == "home" %}aria-current="page"{% endif %}>
                         {{ ui.icon("home") }}
-                        <span class="nav-label">Home</span>
-                    </a>
-                    <a href="/nfts" {% if section == "nfts" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("list") }}
-                        <span class="nav-label">NFTs</span>
-                    </a>
-                    <a href="/harvest"
-                       {% if section == "harvest" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("plan") }}
-                        <span class="nav-label">Harvest</span>
-                    </a>
-                    <a href="/enquiry"
-                       {% if section == "enquiry" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("report") }}
-                        <span class="nav-label">Enquiry</span>
+                        <span class="nav-label">Dashboard</span>
                     </a>
                     <a href="/reports"
                        {% if section == "reports" or section == "report" %}aria-current="page"{% endif %}>
@@ -58,128 +45,142 @@
                         {{ ui.icon("list") }}
                         <span class="nav-label">Transactions</span>
                     </a>
-                    <a href="/health"
-                       {% if section == "health" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("health") }}
-                        <span class="nav-label">Data health</span>
-                        {% if health_count %}<span class="badge">{{ health_count }}</span>{% endif %}
-                    </a>
-                    <a href="/plan" {% if section == "plan" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("plan") }}
-                        <span class="nav-label">Planning</span>
-                    </a>
-                    <a href="/ready"
-                       {% if section == "ready" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("check") }}
-                        <span class="nav-label">Ready to file</span>
-                    </a>
-                    <a href="/koinly"
-                       {% if section == "koinly" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("check") }}
-                        <span class="nav-label">Koinly check</span>
-                    </a>
-                    <a href="/exchanges"
-                       {% if section == "exchanges" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("check") }}
-                        <span class="nav-label">Exchange check</span>
-                    </a>
                     <a href="/config"
                        {% if section == "config" %}aria-current="page"{% endif %}>
                         {{ ui.icon("settings") }}
                         <span class="nav-label">Settings</span>
                     </a>
-                    <p class="more-label">More</p>
-                    <a href="/import"
-                       {% if section == "import" or section == "import-add" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("list") }}
-                        <span class="nav-label">Imports</span>
-                    </a>
-                    <a href="/rules"
-                       {% if section == "rules" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("settings") }}
-                        <span class="nav-label">Rules</span>
-                    </a>
-                    <a href="/matches"
-                       {% if section == "matches" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("list") }}
-                        <span class="nav-label">Matches</span>
-                    </a>
-                    <a href="/cost" {% if section == "cost" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("report") }}
-                        <span class="nav-label">Cost basis</span>
-                    </a>
-                    <a href="/update"
-                       {% if section == "update" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("settings") }}
-                        <span class="nav-label">Update</span>
-                    </a>
-                    <a href="/audit"
-                       {% if section == "audit" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("list") }}
-                        <span class="nav-label">Audit</span>
-                    </a>
-                    <a href="/losses"
-                       {% if section == "losses" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("report") }}
-                        <span class="nav-label">Losses</span>
-                    </a>
-                    <a href="/income"
-                       {% if section == "income" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("report") }}
-                        <span class="nav-label">Income</span>
-                    </a>
-                    <a href="/futures"
-                       {% if section == "futures" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("report") }}
-                        <span class="nav-label">Futures</span>
-                    </a>
-                    <a href="/missing-cost"
-                       {% if section == "missing-cost" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("health") }}
-                        <span class="nav-label">Missing cost</span>
-                    </a>
-                    <a href="/queues"
-                       {% if section == "queues" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("list") }}
-                        <span class="nav-label">Queues</span>
-                    </a>
-                    <a href="/spam" {% if section == "spam" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("health") }}
-                        <span class="nav-label">Spam filter</span>
-                    </a>
-                    <a href="/allocations"
-                       {% if section == "allocations" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("list") }}
-                        <span class="nav-label">Allocations</span>
-                    </a>
-                    <a href="/defi" {% if section == "defi" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("report") }}
-                        <span class="nav-label">DeFi</span>
-                    </a>
-                    <a href="/review"
-                       {% if section == "review" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("list") }}
-                        <span class="nav-label">Review</span>
-                    </a>
-                    <a href="/prices"
-                       {% if section == "prices" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("report") }}
-                        <span class="nav-label">Prices</span>
-                    </a>
-                    <a href="/sync" {% if section == "sync" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("wallet") }}
-                        <span class="nav-label">Sync</span>
-                    </a>
-                    <a href="/about"
-                       {% if section == "about" %}aria-current="page"{% endif %}>
-                        {{ ui.icon("check") }}
-                        <span class="nav-label">About</span>
-                    </a>
+                    <details class="nav-more"
+                             {% if section not in ["", "home", "reports", "report", "wallets", "transactions", "config"] %}open{% endif %}>
+                        <summary>More pages</summary>
+                        <a href="/nfts" {% if section == "nfts" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("list") }}
+                            <span class="nav-label">NFTs</span>
+                        </a>
+                        <a href="/harvest"
+                           {% if section == "harvest" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("plan") }}
+                            <span class="nav-label">Harvest</span>
+                        </a>
+                        <a href="/enquiry"
+                           {% if section == "enquiry" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("report") }}
+                            <span class="nav-label">Enquiry</span>
+                        </a>
+                        <a href="/health"
+                           {% if section == "health" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("health") }}
+                            <span class="nav-label">Data health</span>
+                            {% if health_count %}<span class="badge">{{ health_count }}</span>{% endif %}
+                        </a>
+                        <a href="/plan" {% if section == "plan" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("plan") }}
+                            <span class="nav-label">Planning</span>
+                        </a>
+                        <a href="/ready"
+                           {% if section == "ready" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("check") }}
+                            <span class="nav-label">Ready to file</span>
+                        </a>
+                        <a href="/koinly"
+                           {% if section == "koinly" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("check") }}
+                            <span class="nav-label">Koinly check</span>
+                        </a>
+                        <a href="/exchanges"
+                           {% if section == "exchanges" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("check") }}
+                            <span class="nav-label">Exchange check</span>
+                        </a>
+                        <a href="/import"
+                           {% if section == "import" or section == "import-add" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("list") }}
+                            <span class="nav-label">Imports</span>
+                        </a>
+                        <a href="/rules"
+                           {% if section == "rules" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("settings") }}
+                            <span class="nav-label">Rules</span>
+                        </a>
+                        <a href="/matches"
+                           {% if section == "matches" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("list") }}
+                            <span class="nav-label">Matches</span>
+                        </a>
+                        <a href="/cost" {% if section == "cost" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("report") }}
+                            <span class="nav-label">Cost basis</span>
+                        </a>
+                        <a href="/update"
+                           {% if section == "update" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("settings") }}
+                            <span class="nav-label">Update</span>
+                        </a>
+                        <a href="/audit"
+                           {% if section == "audit" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("list") }}
+                            <span class="nav-label">Audit</span>
+                        </a>
+                        <a href="/losses"
+                           {% if section == "losses" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("report") }}
+                            <span class="nav-label">Losses</span>
+                        </a>
+                        <a href="/income"
+                           {% if section == "income" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("report") }}
+                            <span class="nav-label">Income</span>
+                        </a>
+                        <a href="/futures"
+                           {% if section == "futures" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("report") }}
+                            <span class="nav-label">Futures</span>
+                        </a>
+                        <a href="/missing-cost"
+                           {% if section == "missing-cost" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("health") }}
+                            <span class="nav-label">Missing cost</span>
+                        </a>
+                        <a href="/queues"
+                           {% if section == "queues" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("list") }}
+                            <span class="nav-label">Queues</span>
+                        </a>
+                        <a href="/spam" {% if section == "spam" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("health") }}
+                            <span class="nav-label">Spam filter</span>
+                        </a>
+                        <a href="/allocations"
+                           {% if section == "allocations" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("list") }}
+                            <span class="nav-label">Allocations</span>
+                        </a>
+                        <a href="/defi" {% if section == "defi" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("report") }}
+                            <span class="nav-label">DeFi</span>
+                        </a>
+                        <a href="/review"
+                           {% if section == "review" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("list") }}
+                            <span class="nav-label">Review</span>
+                        </a>
+                        <a href="/prices"
+                           {% if section == "prices" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("report") }}
+                            <span class="nav-label">Prices</span>
+                        </a>
+                        <a href="/sync" {% if section == "sync" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("wallet") }}
+                            <span class="nav-label">Sync</span>
+                        </a>
+                        <a href="/about"
+                           {% if section == "about" %}aria-current="page"{% endif %}>
+                            {{ ui.icon("check") }}
+                            <span class="nav-label">About</span>
+                        </a>
+                    </details>
                 </nav>
-                <button type="button"
-                        class="icon-btn collapse-btn"
-                        aria-pressed="false"
-                        aria-label="Collapse sidebar">{{ ui.icon("menu") }}</button>
+                <a class="plan-btn" href="/config">{{ ui.icon("card") }}Desk settings</a>
             </aside>
             <div class="workspace">
                 <header class="topbar">
@@ -188,6 +189,10 @@
                             aria-label="Open menu"
                             aria-expanded="false"
                             aria-controls="sidebar">{{ ui.icon("menu") }}</button>
+                    <button type="button"
+                            class="icon-btn collapse-btn"
+                            aria-pressed="false"
+                            aria-label="Collapse sidebar">{{ ui.icon("sidebar") }}</button>
                     <form class="year-switch" method="get" action="{{ year_action }}">
                         {% for item in year_keep %}
                             <input type="hidden" name="{{ item.key }}" value="{{ item.value }}">
@@ -202,6 +207,11 @@
                         <button type="submit" class="ghost">Show</button>
                     </form>
                     <span class="spacer"></span>
+                    <a class="top-btn" href="/about">{{ ui.icon("chat") }}Feedback</a>
+                    <button type="button"
+                            class="top-btn"
+                            disabled
+                            title="Not available on this desk">{{ ui.icon("spark") }}Ask</button>
                     <button type="button"
                             class="icon-btn theme-btn"
                             aria-label="Dark mode"
