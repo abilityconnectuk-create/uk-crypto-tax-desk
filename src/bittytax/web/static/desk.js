@@ -13,9 +13,6 @@
     if (set === "dark" || set === "light") {
       return set;
     }
-    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      return "dark";
-    }
     return "light";
   }
 

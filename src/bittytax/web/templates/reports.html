@@ -16,6 +16,37 @@
             </span>
         </div>
     {% endmacro %}
+    {% macro check_group(group) %}
+        <details class="ty-check">
+            <summary class="ty-check-row">
+                <span class="ty-check-icon {{ group.icon }}">
+                    {% if group.icon == "warn" %}
+                        {{ ui.icon("warn") }}
+                    {% else %}
+                        {{ ui.icon("spinner") }}
+                    {% endif %}
+                </span>
+                <span class="ty-check-text">
+                    <strong>{{ group.title }}</strong>
+                    <span title="{{ group.subtitle }}">{{ group.subtitle }}</span>
+                </span>
+                <span class="ty-chevron">{{ ui.icon("chevron-down") }}</span>
+            </summary>
+            <div class="ty-check-body">
+                <ul>
+                    {% for item in group["items"] %}
+                        <li>
+                            {% if item.href %}
+                                <a href="{{ item.href }}">{{ item.text }}</a>
+                            {% else %}
+                                {{ item.text }}
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </details>
+    {% endmacro %}
     {% set ly = view.layout %}
     <div class="ty-page">
         <div class="ty-head">
@@ -28,7 +59,8 @@
                         <ul class="ty-year-list">
                             {% for item in view.years|reverse %}
                                 <li>
-                                    <a href="/reports?tax_year={{ item.year }}"{% if item.year == view.period.year and view.period.kind == "tax" %} aria-current="page"{% endif %}>
+                                    <a href="/reports?tax_year={{ item.year }}"
+                                       {% if item.year == view.period.year and view.period.kind == "tax" %}aria-current="page"{% endif %}>
                                         {{ item.label|replace('/', '-') }} tax year{% if item.ongoing %} (Ongoing){% endif %}
                                     </a>
                                 </li>
@@ -61,11 +93,8 @@
                 </div>
             </div>
         </div>
-        <p class="ty-banner-unconfirmed">
-            {{ view.banner }}
-            {% if view.unconfirmed %}{{ view.unconfirmed }}{% endif %}
-            {% if view.marked_at %}Snapshot {{ view.marked_at }}.{% endif %}
-        </p>
+        {% set banner_text = [view.banner, view.unconfirmed, ("Snapshot " ~ view.marked_at ~ ".") if view.marked_at else ""]|select|join(" ") %}
+        <p class="ty-banner-unconfirmed" title="{{ banner_text }}">{{ banner_text }}</p>
         <section class="ty-card" aria-labelledby="ty-checklist">
             <div class="ty-card-head">
                 <h2 id="ty-checklist">Checklist</h2>
@@ -74,36 +103,22 @@
                     <a href="/ready?tax_year={{ view.period.year }}">Ready to file: {{ view.checklist.status }}</a>
                 </p>
             </div>
-            {% for group in ly.checklist %}
-                <details class="ty-check">
-                    <summary class="ty-check-row">
-                        <span class="ty-check-icon {{ group.icon }}">
-                            {% if group.icon == "warn" %}
-                                {{ ui.icon("warn") }}
-                            {% else %}
-                                {{ ui.icon("spinner") }}
-                            {% endif %}
-                        </span>
-                        <span class="ty-check-text">
-                            <strong>{{ group.title }}</strong>
-                            <span>{{ group.subtitle }}</span>
-                        </span>
-                        <span class="ty-chevron">{{ ui.icon("chevron-down") }}</span>
-                    </summary>
-                    <div class="ty-check-body">
-                        <ul>
-                            {% for item in group["items"] %}
-                                <li>
-                                    {% if item.href %}
-                                        <a href="{{ item.href }}">{{ item.text }}</a>
-                                    {% else %}
-                                        {{ item.text }}
-                                    {% endif %}
-                                </li>
-                            {% endfor %}
-                        </ul>
-                    </div>
-                </details>
+            {% if ly.checklist %}
+                {% for group in ly.checklist[:3] %}
+                    {{ check_group(group) }}
+                {% endfor %}
+                {% if ly.checklist|length > 3 %}
+                    <details class="ty-check-more">
+                        <summary class="ty-check-more-toggle">
+                            <span class="ty-more-closed">Show {{ ly.checklist|length - 3 }} more</span>
+                            <span class="ty-more-open">Show fewer</span>
+                            {{ ui.icon("chevron-down") }}
+                        </summary>
+                        {% for group in ly.checklist[3:] %}
+                            {{ check_group(group) }}
+                        {% endfor %}
+                    </details>
+                {% endif %}
             {% else %}
                 <div class="ty-check">
                     <div class="ty-check-row">
@@ -115,7 +130,7 @@
                         <span></span>
                     </div>
                 </div>
-            {% endfor %}
+            {% endif %}
         </section>
         <div class="ty-section-head">
             <h2>Your figures</h2>

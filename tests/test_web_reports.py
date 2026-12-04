@@ -169,6 +169,7 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     assert b"SA108" in complete_csv
     assert "2026-27 tax year (Ongoing)" in page
     assert page.count("<h1") == 1
+    assert '<p class="ty-banner-unconfirmed" title="Unconfirmed' in page
     assert 'class="ty-year-menu"' in page
     assert 'href="/reports?tax_year=2026"' in page
     assert 'class="year-chip"' not in page
