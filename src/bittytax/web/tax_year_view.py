@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Sequence, Tuple
 
 DASH = "\u2014"
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -115,6 +115,48 @@ def figure_cells(
         cells["gifts"]["href"] = "#ty-gift-rows"
         cells["gifts"]["count"] = f"{count} row{'' if count == 1 else 's'}"
     return cells
+
+
+def apply_koinly_matching(layout: MutableMapping[str, Any], matching: Mapping[str, Any]) -> None:
+    """Show the Koinly-matching tiles in place of the desk engine's, on a copy of the cells only.
+
+    ``matching`` comes from ``bridge.koinly_matching_tiles``. Pounds are indicative, at its
+    rate; without a rate the dollar figure is shown. The snapshot figures are not touched.
+    """
+    usd = matching["usd"]
+    gbp = matching.get("gbp")
+    cells = layout["figures"]
+    for key, amount in usd.items():
+        cell = cells[key]
+        shown = gbp[key] if gbp else amount
+        cell["value"] = money_label(shown) if gbp else _usd_label(amount)
+        cell["tone"] = "neg" if shown < 0 else ""
+        cell["usd"] = _usd_label(amount) if gbp else ""
+        cell["href"] = f"/reports/bridge?{layout['query']}"
+    cells["disposal_costs"]["value"] = ""
+    cells["costs"]["parts"] = []
+    cells["gifts"].pop("count", None)
+    layout["gift_rows"] = []
+    rate = matching.get("rate")
+    where = (
+        f"US$ converted at \u00a3{rate} per US$1, indicative"
+        if rate
+        else "in US dollars, no rate loaded"
+    )
+    layout["matching"] = {
+        "title": f"Koinly-matching figures for {matching['label']}",
+        "text": (
+            f"Taken from Koinly's own rows ({where}). They are not the desk engine's figures,"
+            " which are on the Reconcile with Koinly page. As in Koinly, capital gains includes"
+            " its other gains. The chart, the report downloads and Mark as done still use the"
+            " desk engine."
+        ),
+    }
+
+
+def _usd_label(amount: Decimal) -> str:
+    text = f"US${abs(amount):,.2f}"
+    return f"-{text}" if amount < 0 else text
 
 
 _COST_PARTS = (

@@ -137,3 +137,13 @@ tile keys it applies to) and `source` (where it came from). For example:
 The rulings list is shown as "Improvements on Koinly, for Mark to decide". Those items are
 applied to no figure; Mark decides each one. Line statuses that used to read "accountant to
 confirm" now read "Mark to decide".
+
+### Tax-year tiles for mirror years
+
+For 2024-25 and 2025-26, when the mirror pack is loaded, the five tiles on the tax year page
+show the Koinly-matching figures, labelled "Koinly-matching". They are the mirror figures in
+US dollars, shown in pounds at the rate in `bridge-reference.json` (indicative), with the dollar
+figure beneath. With no rate the tiles show dollars. Without a pack the tiles show the desk
+engine as before, as they do for 2026-27 and every other period. Only the five tiles change:
+the chart, report downloads, "Mark as done" snapshots and exports still use the desk engine, and
+the tiles link to the bridge page.

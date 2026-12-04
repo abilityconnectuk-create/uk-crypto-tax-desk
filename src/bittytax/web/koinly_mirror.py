@@ -114,26 +114,45 @@ def load_adjustments(folder: Path) -> Tuple[List[Dict[str, Any]], str]:
     return [item for item in items if isinstance(item, dict)], ""
 
 
+def mirror_values(root: Path, year: int, label: str) -> Optional[Dict[str, Any]]:
+    """The mirror tiles in US dollars, or None when the mirror is off or its pack is missing.
+
+    The result holds ``tiles`` (the five tiles), ``adjustments``, ``problem`` (a note when
+    ``adjustments.json`` could not be read) and ``counts`` (rows read from each report).
+    """
+    if not enabled(year):
+        return None
+    files = find_files(Path(root) / MIRROR_DIR / label)
+    if files["history"] is None or files["gains"] is None:
+        return None
+    adjustments, problem = load_adjustments(Path(root) / MIRROR_DIR / label)
+    history = read_report(files["history"])
+    gains = read_report(files["gains"])
+    income = read_report(files["income"]) if files["income"] else None
+    return {
+        "tiles": mirror_tiles(history, gains, income, adjustments),
+        "adjustments": adjustments,
+        "problem": problem,
+        "counts": {"history": len(history), "gains": len(gains)},
+    }
+
+
 def mirror_view(
     root: Path, year: int, label: str, koinly_usd: Mapping[str, Any], rate: Optional[Decimal]
 ) -> Dict[str, Any]:
     """The mirror beside the Koinly tiles as signed off, in US dollars and indicative pounds."""
     if not enabled(year):
         return {"enabled": False}
-    folder = Path(root) / MIRROR_DIR / label
-    files = find_files(folder)
-    missing = [_SUFFIXES[key] for key in ("history", "gains") if files[key] is None]
-    if missing:
+    values = mirror_values(root, year, label)
+    if values is None:
+        files = find_files(Path(root) / MIRROR_DIR / label)
+        missing = [_SUFFIXES[key] for key in ("history", "gains") if files[key] is None]
         return {
             "enabled": True,
             "ready": False,
             "why": f"Koinly export not loaded in {MIRROR_DIR}/{label}: " + ", ".join(missing),
         }
-    adjustments, problem = load_adjustments(folder)
-    history = read_report(files["history"])  # type: ignore[arg-type]
-    gains = read_report(files["gains"])  # type: ignore[arg-type]
-    income = read_report(files["income"]) if files["income"] else None
-    tiles = mirror_tiles(history, gains, income, adjustments)
+    tiles = values["tiles"]
     rows = []
     for key in TILE_KEYS:
         signed = _dec_or_none(koinly_usd.get(key)) if isinstance(koinly_usd, Mapping) else None
@@ -151,9 +170,9 @@ def mirror_view(
     return {
         "enabled": True,
         "ready": True,
-        "why": problem,
+        "why": values["problem"],
         "rows": rows,
-        "counts": {"history": len(history), "gains": len(gains)},
+        "counts": values["counts"],
         "adjustments": [
             {
                 "label": str(item.get("label") or ""),
@@ -161,7 +180,7 @@ def mirror_view(
                 "tiles": ", ".join(str(key) for key in item.get("tiles") or ()),
                 "source": str(item.get("source") or ""),
             }
-            for item in adjustments
+            for item in values["adjustments"]
         ],
     }
 
