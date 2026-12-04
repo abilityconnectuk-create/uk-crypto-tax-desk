@@ -1,5 +1,6 @@
 :root {
-  --bg: #fafafb;
+  --bg: #ffffff;
+  --side: #f8f9fb;
   --ink: #6b7280;
   --navy: #2b2a4c;
   --line: #e5e7eb;
@@ -24,6 +25,7 @@
 
 html[data-theme="dark"] {
   --bg: #12141c;
+  --side: #161922;
   --ink: #c5cad3;
   --navy: #f2f3f8;
   --line: #2e3444;
@@ -44,32 +46,6 @@ html[data-theme="dark"] {
   --top: rgba(18, 20, 28, 0.92);
   --track: #2a3142;
   color-scheme: dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme="light"]) {
-    --bg: #12141c;
-    --ink: #c5cad3;
-    --navy: #f2f3f8;
-    --line: #2e3444;
-    --card: #1b1f2a;
-    --blue: #6ea8ff;
-    --blue-soft: #1c2c48;
-    --green-bg: #143226;
-    --green-fg: #8ee0b0;
-    --red-bg: #3a1c1e;
-    --red-fg: #ffb4b4;
-    --amber: #f5a623;
-    --amber-bg: #3a2c12;
-    --amber-fg: #f6d48a;
-    --muted: #b7bec9;
-    --chip: #2a3142;
-    --shadow: none;
-    --glow: rgba(110, 168, 255, 0.18);
-    --top: rgba(18, 20, 28, 0.92);
-    --track: #2a3142;
-    color-scheme: dark;
-  }
 }
 
 * { box-sizing: border-box; }
@@ -1469,3 +1445,92 @@ table.cards td::before {color: var(--ink); font-size: 12px; font-weight: 500; le
   main { padding: 16px; }
   .pad { padding: 16px; }
 }
+
+/* Checklist fold (Engy deepseek-v4.1-flash draft) */
+.ty-page .ty-check-more {
+    border-top: 1px solid var(--line);
+}
+
+.ty-page .ty-check-more[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.ty-page .ty-check-more-toggle {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 18px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--blue);
+    cursor: pointer;
+}
+
+.ty-page .ty-check-more-toggle::-webkit-details-marker {
+    display: none;
+}
+
+.ty-page .ty-check-more-toggle:hover {
+    background: var(--track);
+}
+
+.ty-page .ty-check-more-toggle svg {
+    width: 14px;
+    height: 14px;
+}
+
+.ty-page .ty-more-open {
+    display: none;
+}
+
+.ty-page .ty-check-more[open] .ty-more-closed {
+    display: none;
+}
+
+.ty-page .ty-check-more[open] .ty-more-open {
+    display: inline;
+}
+
+.ty-page .ty-check-more[open] .ty-check-more-toggle svg {
+    transform: rotate(180deg);
+}
+
+.ty-page .ty-check-more[open] .ty-check-more-toggle {
+    order: 2;
+}
+
+/* One-line title note and sidebar name (Engy deepseek-v4.1-flash draft, reordered) */
+.ty-page .ty-banner-unconfirmed {
+    font-size: 12px;
+    color: var(--ink);
+    margin: 6px 0 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.brand {
+    min-width: 0;
+}
+
+.brand-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    font-size: 13px;
+}
+
+.beta-pill {
+    flex: none;
+}
+
+/* Light by default, as Koinly: plain white page, very light grey sidebar */
+body {background: var(--bg);}
+.sidebar {background: var(--side);}
+.brand .beta-pill {display: none;}
+.sidebar .brand {gap: 8px; padding-left: 4px; padding-right: 4px; color: var(--navy);}
+.brand-name {font-size: 12.5px; letter-spacing: -0.01em;}
