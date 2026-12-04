@@ -130,6 +130,16 @@ _LINES: Tuple[Dict[str, Any], ...] = (
         "refs": ("CRYPTO61620", "CRYPTO61640", "CRYPTO21200", "CRYPTO22200"),
     },
     {
+        "id": "d-cookie-lockups",
+        "section": "D",
+        "title": "Cookie lock-ups outside the campaign",
+        "detail": (
+            "COOKIE locked in staking outside the campaign stakes, measured apart from the"
+            " campaign restatement on the line above."
+        ),
+        "refs": ("CRYPTO61620", "CRYPTO61640", "CRYPTO21200", "CRYPTO22200"),
+    },
+    {
         "id": "d-own-wallet",
         "section": "D",
         "title": "Own-wallet moves",

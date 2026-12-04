@@ -187,6 +187,12 @@ def _whatif() -> Dict[str, Any]:
                 "who": "Tilly",
                 "source": "sample",
             },
+            "d-cookie-lockups": {
+                "effects": {"capital_gains": "2.00", "income": "1.00"},
+                "status": "confirmed: false",
+                "who": "Tilly",
+                "source": "sample",
+            },
         }
     }
 
@@ -343,16 +349,21 @@ def test_with_the_files_koinly_is_dollars_plus_one_indicative_rate(
     effects = remainder["effects"]
     assert [line["title"] for line in effects["lines"]] == [
         _line(model, "d-stakes")["title"],
+        "Cookie lock-ups outside the campaign",
         _line(model, "d-lp")["title"],
     ]
-    assert effects["sum"][:2] == ["-\u00a39.00", "-\u00a35.00"]
+    lockups = _line(model, "d-cookie-lockups")
+    assert lockups["section"] == "D"
+    assert lockups["effect"] == "Capital gains: \u00a32.00; Income: \u00a31.00"
+    assert lockups["status"] == "confirmed: false"
+    assert effects["sum"][:2] == ["-\u00a37.00", "-\u00a34.00"]
     capital, income = effects["ruled"][:2]
     assert (capital["value"], capital["remainder"], capital["sum"]) == (
-        "\u00a349.00",
+        "\u00a347.00",
         "\u00a340.00",
-        "-\u00a39.00",
+        "-\u00a37.00",
     )
-    assert income["value"] == "\u00a35.00"
+    assert income["value"] == "\u00a34.00"
 
 
 def test_legacy_single_effect_without_a_tile_is_listed_but_not_summed() -> None:

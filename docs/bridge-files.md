@@ -32,7 +32,7 @@ shows the desk side alone.
 ## `bridge-whatif.json`
 
 Pound effects computed elsewhere from isolated what-if copies, keyed by bridge line id (the ids
-are in `src/bittytax/web/bridge_config.py`, for example `d-lp`). Each effect is the ruled desk
+are in `src/bittytax/web/bridge_config.py`, for example `d-lp` or `d-cookie-lockups`). Each effect is the ruled desk
 minus the live desk, measured on its own against the live desk. A line without an entry shows
 "£ effect: not yet run".
 
