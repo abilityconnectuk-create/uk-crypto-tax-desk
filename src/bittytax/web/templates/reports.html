@@ -176,10 +176,52 @@
                 <span>
                     <span class="ty-fig-label">Gifts, donations &amp; lost assets {{ ui.icon("info") }}</span>
                     <span class="ty-fig-value {{ fig.gifts.tone }}">{{ fig.gifts.value }}</span>
+                    {% if fig.gifts.count %}<span class="ty-fig-sub">{{ fig.gifts.count }}</span>{% endif %}
                 </span>
                 <span class="ty-chev">{{ ui.icon("chevron-right") }}</span>
             </a>
         </section>
+        {% if fig.gifts.count %}
+            <details class="ty-card ty-gift-rows" id="ty-gift-rows">
+                <summary class="ty-check-row">
+                    <span class="ty-check-icon pending">{{ ui.icon("info") }}</span>
+                    <span class="ty-check-text">
+                        <strong>Gifts, donations &amp; lost assets: {{ fig.gifts.count }}</strong>
+                        <span>{{ view.notes.gifts }}</span>
+                    </span>
+                    <span class="ty-chevron">{{ ui.icon("chevron-down") }}</span>
+                </summary>
+                <div class="ty-check-body">
+                    {% if ly.gift_rows %}
+                        <table class="ty-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Asset</th>
+                                    <th>Kind</th>
+                                    <th>Value</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in ly.gift_rows %}
+                                    <tr>
+                                        <td>{{ row.date }}</td>
+                                        <td>{{ row.asset }}</td>
+                                        <td>{{ row.kind }}</td>
+                                        <td>£{{ row.value }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    {% else %}
+                        <p>No gifts sent, donations or lost or stolen assets in this period.</p>
+                    {% endif %}
+                    <p>
+                        <a href="/reports/files/gifts.csv?{{ ly.query }}">Full gifts report (CSV), which also lists gifts received</a>
+                    </p>
+                </div>
+            </details>
+        {% endif %}
         <section class="ty-card" aria-labelledby="ty-chart-title">
             <div class="ty-chart-head">
                 <h2 id="ty-chart-title">Capital gains by month</h2>

@@ -12,7 +12,14 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from ..config import config
 from .errors import DeskError
 from .filing import readiness
-from .report_files import bundle_figures, catalogue, gains_by_month, load_bundle, tile_costs
+from .report_files import (
+    bundle_figures,
+    catalogue,
+    gains_by_month,
+    load_bundle,
+    tile_costs,
+    tile_gifts,
+)
 from .report_io import BANNER, pence, read_json, unconfirmed_lines, write_json
 from .tax_year_view import tax_year_layout
 from .taxyear import tax_year_containing
@@ -110,6 +117,7 @@ def page_model(
         "checklist": checklist,
         "figures": figures,
         "tile_costs": tile_costs(bundle),
+        "tile_gifts": tile_gifts(bundle),
         "months": [
             {"key": key, "label": _month_label(key), "gain": pence(amount)}
             for key, amount in months
@@ -123,7 +131,10 @@ def page_model(
         "transactions_href": _transactions_href(period),
         "notes": {
             "other_gains": "Futures, derivatives and miscellaneous income. Not capital gains.",
-            "gifts": "Lost and stolen tokens are listed and are not disposals.",
+            "gifts": (
+                "Gifts you sent, charity donations and lost or stolen assets only. Gifts received"
+                " are acquisitions and are not counted."
+            ),
             "costs": (
                 "Fees and allowable expenses only: transaction and network fees on disposals and"
                 " transfers, income expenses, and futures trading and funding fees. The cost of"

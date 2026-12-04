@@ -19,7 +19,7 @@ import pytest
 
 from bittytax.web import report_files
 from bittytax.web.errors import DeskError
-from bittytax.web.report_files import bundle_figures, tile_costs
+from bittytax.web.report_files import bundle_figures, tile_costs, tile_gifts
 from bittytax.web.reports_desk import (
     filing_deadline,
     mark_done,
@@ -168,6 +168,48 @@ def test_the_costs_tile_is_fees_only_and_cost_basis_has_its_own_line(
     assert bundle_figures(bundle)["costs"] == "109.00"
 
 
+def test_the_gifts_tile_counts_outgoing_rows_and_never_gifts_received() -> None:
+    def row(kind: str, value: str, **extra: str) -> Dict[str, str]:
+        base = {"type": kind, "date": "2025-07-01", "wallet": "Sample"}
+        base.update(extra)
+        if "buy_value" not in extra:
+            base.update({"sell_asset": "SAMPLE", "sell_value": value})
+        return base
+
+    bundle = {
+        "start": date(2025, 4, 6),
+        "end": date(2026, 4, 5),
+        "year": 2026,
+        "disposals": [],
+        "income_rows": [],
+        "rows": [
+            row("Gift-Sent", "10.00"),
+            row("Donation", "5.00"),
+            row("Charity-Sent", "2.00"),
+            row("Lost", "3.00"),
+            row("Stolen", "4.00"),
+            row("Gift-Sent", "0"),
+            row("Gift-Received", "", buy_asset="SAMPLE", buy_value="50.00"),
+            row(
+                "Gift-Received",
+                "",
+                buy_asset="SAMPLE-LP",
+                buy_value="70.00",
+                note="Koinly tag: Liquidity in",
+            ),
+        ],
+        "pools": {},
+        "all_rows": [],
+    }
+    tile = tile_gifts(bundle)
+    assert tile["total"] == "24.00"
+    assert tile["count"] == 6
+    assert sorted({line["kind"] for line in tile["rows"]}) == ["donation", "gift", "lost", "stolen"]
+    assert all(line["asset"] == "SAMPLE" for line in tile["rows"])
+    assert tile["rows"][5]["value"] == "0.00"
+    assert bundle_figures(bundle)["gifts"] == "142.00"
+
+
 def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     httpd: ThreadingHTTPServer = bind_server(tmp_path, 0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -223,6 +265,9 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     assert "31 Jan 2028" in page
     assert "Allowable cost of disposals (s104 / matched)" in page
     assert "Fees and allowable expenses only" in page
+    assert "Gifts received are acquisitions and are not counted." in page
+    assert 'href="#ty-gift-rows"' in page
+    assert "No gifts sent, donations or lost or stolen assets in this period." in page
     assert "2026-27 tax year" in page
     assert "Your figures" in page
     assert "Checklist" in page

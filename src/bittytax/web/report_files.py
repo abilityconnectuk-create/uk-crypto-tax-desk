@@ -722,6 +722,52 @@ def tile_costs(bundle: Mapping[str, Any]) -> Dict[str, str]:
     }
 
 
+_GIFT_TILE_TYPES = {
+    "gift-sent": "gift",
+    "donation": "donation",
+    "charity-sent": "donation",
+    "lost": "lost",
+    "stolen": "stolen",
+}
+
+
+def _gift_tile_kind(row: Mapping[str, Any]) -> str:
+    """Gift sent, donation, lost or stolen, for the tile only. Received rows never count."""
+    row_type = str(row.get("type") or "").casefold()
+    if row_type in _GIFT_TILE_TYPES:
+        return _GIFT_TILE_TYPES[row_type]
+    if "received" in row_type or row.get("buy_asset") or row.get("buy_value"):
+        return ""
+    if not (row.get("sell_asset") or row.get("sell_value")):
+        return ""
+    kind = _gift_kind(row)
+    return kind if kind in {"gift", "donation", "lost", "stolen"} else ""
+
+
+def tile_gifts(bundle: Mapping[str, Any]) -> Dict[str, Any]:
+    """Display figures for the gifts tile: outgoing gifts, donations, lost and stolen only.
+
+    Not used by exports or the done snapshot. Gifts received are acquisitions and are left out.
+    """
+    rows: List[Dict[str, str]] = []
+    total = Decimal(0)
+    for row in bundle.get("rows") or []:
+        kind = _gift_tile_kind(row)
+        if not kind:
+            continue
+        value = money(row.get("sell_value") or row.get("value"))
+        total += value
+        rows.append(
+            {
+                "date": _day(row),
+                "asset": str(row.get("sell_asset") or row.get("asset") or ""),
+                "kind": kind,
+                "value": pence(value),
+            }
+        )
+    return {"total": pence(total), "count": len(rows), "rows": rows}
+
+
 def _pool_side(point: str, as_of: str, assets: Sequence[Mapping[str, Any]]) -> List[List[str]]:
     rows = []
     for asset in assets:

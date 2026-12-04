@@ -129,6 +129,17 @@ def test_the_costs_cell_uses_the_fees_only_tile() -> None:
     assert figure_cells(figures, "tax_year=2026")["costs"]["value"] == "\u00a31,799.00"
 
 
+def test_the_gifts_cell_uses_the_outgoing_only_tile() -> None:
+    figures = {"gifts": "144.00"}
+    cells = figure_cells(figures, "tax_year=2026", None, {"total": "24.00", "count": 6})
+    assert cells["gifts"]["value"] == "\u00a324.00"
+    assert cells["gifts"]["href"] == "#ty-gift-rows"
+    assert cells["gifts"]["count"] == "6 rows"
+    old = figure_cells(figures, "tax_year=2026")["gifts"]
+    assert old["value"] == "\u00a3144.00"
+    assert old["href"] == "/reports/files/gifts.csv?tax_year=2026"
+
+
 def test_missing_values_are_dashes() -> None:
     assert money_label(None) == DASH
     cells = figure_cells({}, "tax_year=2026")

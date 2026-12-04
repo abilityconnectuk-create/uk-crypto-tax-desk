@@ -38,7 +38,8 @@ def tax_year_layout(model: Mapping[str, Any], transaction_count: Optional[int]) 
         "transactions": _count(transaction_count),
         "query": query,
         "checklist": checklist_groups((model.get("checklist") or {}).get("items") or []),
-        "figures": figure_cells(figures, query, model.get("tile_costs")),
+        "figures": figure_cells(figures, query, model.get("tile_costs"), model.get("tile_gifts")),
+        "gift_rows": list((model.get("tile_gifts") or {}).get("rows") or []),
         "chart": tax_year_chart(_points(model.get("months") or []), start),
         "reports": report_rows(model.get("downloads") or [], query),
     }
@@ -74,18 +75,24 @@ def checklist_groups(items: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]
 
 
 def figure_cells(
-    figures: Mapping[str, Any], query: str, tile: Optional[Mapping[str, Any]] = None
+    figures: Mapping[str, Any],
+    query: str,
+    tile: Optional[Mapping[str, Any]] = None,
+    gifts: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Dict[str, str]]:
     """The five figure cells and the disposal cost line, as pounds. Missing is an em dash.
 
     ``tile`` holds the display-only costs: ``fees`` (fees and allowable expenses, no cost
-    basis) and ``disposal_costs`` (the allowable cost of disposals). Without it the costs
-    cell falls back to the snapshot figure.
+    basis) and ``disposal_costs`` (the allowable cost of disposals). ``gifts`` holds the
+    display-only gifts tile (``total``, ``count``): outgoing gifts, donations, lost and stolen.
+    Without them the cells fall back to the snapshot figures.
     """
     shown = dict(figures)
     if tile is not None:
         shown["costs"] = tile.get("fees")
         shown["disposal_costs"] = tile.get("disposal_costs")
+    if gifts is not None:
+        shown["gifts"] = gifts.get("total")
     links = {
         "capital_gains": f"/reports/complete?{query}",
         "income": f"/income?{query}",
@@ -101,6 +108,10 @@ def figure_cells(
         if amount is not None and amount < 0:
             tone = "neg"
         cells[key] = {"value": money_label(amount), "tone": tone, "href": href}
+    if gifts is not None:
+        count = int(gifts.get("count") or 0)
+        cells["gifts"]["href"] = "#ty-gift-rows"
+        cells["gifts"]["count"] = f"{count} row{'' if count == 1 else 's'}"
     return cells
 
 
