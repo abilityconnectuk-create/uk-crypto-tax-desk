@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "macros.html" as ui %}
+{% block year_switch %}{% endblock %}
 {% block body %}
     {% macro more_item(item) %}
         <div class="ty-more-item{% if not item.available %} disabled{% endif %}">
@@ -20,21 +21,20 @@
         <div class="ty-head">
             <div class="ty-head-main">
                 <div class="ty-title-row">
-                    <h1 class="ty-sr">{{ ly.title }}</h1>
-                    <form method="get" action="/reports" class="ty-year-form">
-                        <label class="ty-sr" for="tax_year">Tax year</label>
-                        <select id="tax_year" name="tax_year" class="ty-year" data-autosubmit>
-                            {% if view.period.kind == "custom" %}<option value=""
-                                                                         selected>{{ ly.title }}</option>{% endif %}
+                    <details class="ty-year-menu">
+                        <summary>
+                            <h1 class="ty-year-title">{{ ly.title }}{{ ui.icon("chevron-down") }}</h1>
+                        </summary>
+                        <ul class="ty-year-list">
                             {% for item in view.years|reverse %}
-                                <option value="{{ item.year }}"
-                                        {% if item.year == view.period.year and view.period.kind == "tax" %}selected{% endif %}>
-                                    {{ item.label|replace('/', '-') }} tax year{% if item.ongoing %} (Ongoing){% endif %}
-                                </option>
+                                <li>
+                                    <a href="/reports?tax_year={{ item.year }}"{% if item.year == view.period.year and view.period.kind == "tax" %} aria-current="page"{% endif %}>
+                                        {{ item.label|replace('/', '-') }} tax year{% if item.ongoing %} (Ongoing){% endif %}
+                                    </a>
+                                </li>
                             {% endfor %}
-                        </select>
-                        <button type="submit" class="ty-sr">Show</button>
-                    </form>
+                        </ul>
+                    </details>
                     {% if view.status == "Done" %}
                         <span class="ty-pill done">{{ ui.icon("tick") }}Done</span>
                         <span class="ty-tick done" title="Marked as done">{{ ui.icon("tick-circle") }}</span>

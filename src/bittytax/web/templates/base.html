@@ -193,19 +193,29 @@
                             class="icon-btn collapse-btn"
                             aria-pressed="false"
                             aria-label="Collapse sidebar">{{ ui.icon("sidebar") }}</button>
-                    <form class="year-switch" method="get" action="{{ year_action }}">
-                        {% for item in year_keep %}
-                            <input type="hidden" name="{{ item.key }}" value="{{ item.value }}">
+                    {% block year_switch %}
+                        {% set ns = namespace(label=tax_year) %}
+                        {% for item in years %}
+                            {% if item.year == tax_year %}
+                                {% set ns.label = item.label %}
+                            {% endif %}
                         {% endfor %}
-                        <label class="sr" for="top-year">Tax year</label>
-                        <select id="top-year" name="tax_year">
-                            {% for item in years %}
-                                <option value="{{ item.year }}"
-                                        {% if item.year == tax_year %}selected{% endif %}>{{ item.label }}</option>
-                            {% endfor %}
-                        </select>
-                        <button type="submit" class="ghost">Show</button>
-                    </form>
+                        <details class="year-chip">
+                            <summary aria-label="Tax year {{ ns.label }}">
+                                {{ ui.icon("calendar") }}
+                                <span>{{ ns.label }}</span>
+                                {{ ui.icon("chevron-down") }}
+                            </summary>
+                            <ul class="year-chip-list">
+                                {% for item in years|reverse %}
+                                    <li>
+                                        <a href="{{ year_action }}?{% for keep in year_keep %}{{ keep.key|urlencode }}={{ keep.value|urlencode }}&amp;{% endfor %}tax_year={{ item.year }}"
+                                           {% if item.year == tax_year %}aria-current="page"{% endif %}>{{ item.label }} tax year</a>
+                                    </li>
+                                {% endfor %}
+                            </ul>
+                        </details>
+                    {% endblock %}
                     <span class="spacer"></span>
                     <a class="top-btn" href="/about">{{ ui.icon("chat") }}Feedback</a>
                     <button type="button"
