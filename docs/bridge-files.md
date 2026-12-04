@@ -53,3 +53,37 @@ are in `src/bittytax/web/bridge_config.py`, for example `d-lp`). A line without 
 The unexplained remainder (section F) is Koinly in indicative pounds minus the desk, per tile,
 less the effects whose `tile` is set. It shows "cannot be calculated yet" until both files are
 loaded.
+
+## `bridge-notes.json`
+
+Optional local wording for any bridge line, keyed by line id. Use it for wording that quotes
+real figures, which must stay out of the repository; the repository keeps a neutral
+placeholder. Entries under a tax year label apply to that year only; line ids at the top level
+apply to every year, and a year entry wins. Each field is optional and replaces the line's own
+value when present. The verdict always stays blank; this file cannot set it.
+
+```json
+{
+  "<tax year label>": {
+    "<line id>": {
+      "text": "<text: replaces the line's note>",
+      "hmrc_ref": "<text: replaces the HMRC ref cell>",
+      "status": "<text, for example \"confirmed: false\">",
+      "who": "<text: who ruled it>"
+    }
+  },
+  "<line id>": {"text": "<text>"}
+}
+```
+
+## Section C sets
+
+Section C shows two sets side by side, count and value only, with no pound effect:
+
+- **Rows with no confirmed tag and a value** (primary): rows still typed `_Needs-Review` with a
+  sell asset and a sell value above £0, in the tax year by Europe/London date. This is the rule
+  the what-if runs use. Rows with no value are left out and counted separately.
+- **Needs-your-tag queue** (secondary): the desk's Review queue, that is untagged Withdrawals
+  and outgoing `_Needs-Review` rows with no tag, less own-wallet pairs, by UTC date.
+
+When the counts differ, a one-line reason is shown. They are never forced to match.

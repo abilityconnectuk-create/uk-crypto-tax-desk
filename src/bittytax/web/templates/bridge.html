@@ -164,8 +164,12 @@
                                                 {% endfor %}
                                             </ul>
                                         {% endif %}
-                                        {% if line.kind == "untagged" %}
+                                        {% if line.kind == "review_primary" %}
+                                            {% if view.review.zero_count != "0" %}
+                                                <span>Run 5's rule also counts {{ view.review.zero_count }} row(s) with no value, kept out here; with them the count is {{ view.review.run_equivalent }}.</span>
+                                            {% endif %}
                                             {{ drill(line.rows, "Top " ~ line.rows|length ~ " rows by size") }}
+                                        {% elif line.kind == "untagged" %}
                                         {% else %}
                                             {{ drill(line.rows, "Show " ~ line.rows|length ~ " rows") }}
                                         {% endif %}
@@ -180,6 +184,9 @@
                             {% endfor %}
                         </tbody>
                     </table>
+                    {% if section.letter == "C" and view.review.difference %}
+                        <p class="br-note br-difference">{{ view.review.difference }}</p>
+                    {% endif %}
                 {% endif %}
             </details>
         {% endfor %}

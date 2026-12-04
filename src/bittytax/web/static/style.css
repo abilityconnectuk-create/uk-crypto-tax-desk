@@ -1554,6 +1554,7 @@ body {background: var(--bg);}
 .ty-page .br-body { padding: 0 18px 16px; font-size: 13px; color: var(--ink); }
 .ty-page .br-cannot { color: var(--navy); font-weight: 500; }
 .ty-page .br-note { font-size: 12.5px; }
+.ty-page .br-difference { margin: 0; padding: 4px 18px 16px; color: var(--ink); }
 .ty-page .br-tiles td:not(:first-child), .ty-page .br-tiles th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 768px) { .ty-page .br-lines { display: block; overflow-x: auto; } }
 .ty-page .br-lines td:nth-child(2) { min-width: 104px; }

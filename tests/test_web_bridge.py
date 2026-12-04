@@ -83,6 +83,44 @@ def _rows() -> List[Dict[str, str]]:
             "note": "",
             "date": "2025-07-07",
         },
+        {
+            "type": "_Needs-Review",
+            "sell_asset": "SAMPLE",
+            "sell_quantity": "4",
+            "sell_value": "90.00",
+            "note": "Koinly tag: Swap",
+            "date": "2025-07-08",
+            "id": "r1",
+        },
+        {
+            "type": "_Needs-Review",
+            "sell_asset": "OTHER",
+            "sell_quantity": "7",
+            "sell_value": "0",
+            "note": "",
+            "date": "2025-07-09",
+            "id": "r2",
+        },
+        {
+            "type": "_Needs-Review",
+            "sell_asset": "SAMPLE",
+            "sell_quantity": "2",
+            "sell_value": "40.00",
+            "note": "",
+            "tag": "Sample tag",
+            "date": "2025-07-10",
+            "id": "r3",
+        },
+        {
+            "type": "_Needs-Review",
+            "sell_asset": "OTHER",
+            "sell_quantity": "1",
+            "sell_value": "30.00",
+            "note": "",
+            "date": "2026-04-05",
+            "timestamp": "2026-04-05T23:30:00 UTC",
+            "id": "r4",
+        },
     ]
     return [{**base, **row} for row in rows]
 
@@ -187,16 +225,77 @@ def test_lp_rows_are_listed_by_direction_and_type_but_not_in_the_gifts_tile(
     assert _line(model, "d-zero-gift-received")["effect"] == "\u2014"
 
 
-def test_untagged_rows_are_count_and_value_only(tmp_path: Path, sample: None) -> None:
+def test_section_c_shows_both_sets_and_why_they_differ(tmp_path: Path, sample: None) -> None:
     del sample
     model = bridge.bridge_model(SimpleNamespace(root=tmp_path), _PERIOD)
-    untagged = _line(model, "c-untagged")
-    assert untagged["count"] == "2"
-    assert untagged["value"] == "\u00a3125.00"
-    assert [row["asset"] for row in untagged["rows"]] == ["OTHER", "SAMPLE"]
-    assert untagged["rows"][0]["cause"] == "Koinly tag: Reward"
-    assert untagged["rows"][1]["cause"] == "Imported as Withdrawal, not paired with a deposit"
-    assert untagged["effect"] == "\u2014"
+    primary = _line(model, "c-primary")
+    queue = _line(model, "c-queue")
+    assert primary["title"] == "Rows with no confirmed tag and a value"
+    assert queue["title"] == "Needs-your-tag queue"
+    assert primary["count"] == "2"
+    assert primary["value"] == "\u00a3130.00"
+    assert [row["asset"] for row in primary["rows"]] == ["SAMPLE", "SAMPLE"]
+    assert primary["rows"][0]["cause"] == "Koinly tag: Swap"
+    assert "OTHER" not in [row["asset"] for row in primary["rows"]]
+    assert model["review"]["zero_count"] == "1"
+    assert model["review"]["run_equivalent"] == "3"
+    assert queue["count"] == "5"
+    assert queue["value"] == "\u00a3245.00"
+    assert queue["rows"] == []
+    assert primary["effect"] == queue["effect"] == "\u2014"
+    difference = model["review"]["difference"]
+    assert difference.startswith("Primary minus queue: -3 rows.")
+    assert "1 primary row(s) are not in the queue" in difference
+    assert "2 queue row(s) are untagged Withdrawal rows" in difference
+    assert "2 queue row(s) have no value or fall on the other side" in difference
+
+
+def test_no_difference_line_when_the_sets_match() -> None:
+    rows = [
+        {
+            "type": "_Needs-Review",
+            "sell_asset": "SAMPLE",
+            "sell_value": "5.00",
+            "timestamp": "2025-07-01T10:00:00 UTC",
+            "id": "x1",
+        }
+    ]
+    split = bridge.review_split(rows, rows, set(), 2026)
+    assert len(split["primary"]) == len(split["queue"]) == 1
+    assert split["difference"] == ""
+
+
+def test_notes_file_overrides_wording_but_not_the_verdict(tmp_path: Path, sample: None) -> None:
+    del sample
+    before = _line(bridge.bridge_model(SimpleNamespace(root=tmp_path), _PERIOD), "b-alt")
+    assert before["detail"] == "Differences in how the desk and Koinly price ALT."
+    assert before["refs"] == []
+    ref = (
+        "CRYPTO22150 for the swap as an exchange at market value;"
+        " no manual page for valuation yet"
+    )
+    notes = {
+        "2025-26": {
+            "b-alt": {
+                "text": "Made-up sample wording.",
+                "hmrc_ref": ref,
+                "status": "confirmed: false",
+                "who": "Sample person",
+                "verdict": "ignored",
+            }
+        },
+        "d-eesee": {"text": "Applies to every year."},
+    }
+    (tmp_path / "bridge-notes.json").write_text(json.dumps(notes), encoding="utf-8")
+    model = bridge.bridge_model(SimpleNamespace(root=tmp_path), _PERIOD)
+    line = _line(model, "b-alt")
+    assert line["detail"] == "Made-up sample wording."
+    assert line["refs"] == [ref]
+    assert line["status"] == "confirmed: false"
+    assert line["who"] == "Sample person"
+    assert line["verdict"] == ""
+    assert _line(model, "d-eesee")["detail"] == "Applies to every year."
+    assert not model["problems"]
 
 
 def test_without_the_optional_files_nothing_is_invented(tmp_path: Path, sample: None) -> None:
@@ -262,6 +361,10 @@ def test_the_page_renders_with_and_without_the_files(tmp_path: Path, sample: Non
     assert "LP add/remove, CRYPTO22150" in bare
     assert "Liquidity in, typed Gift-Received: 2 rows, \u00a3500.00" in bare
     assert '<td class="br-verdict"></td>' in bare
+    assert "Rows with no confirmed tag and a value" in bare
+    assert "Needs-your-tag queue" in bare
+    assert "Primary minus queue: -3 rows." in bare
+    assert "with them the count is 3" in bare
     assert "<form" not in bare.split('<main id="content">')[1].split("</main>")[0]
     assert "US$100.00" in loaded
     assert "indicative, not tax" in loaded

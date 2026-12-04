@@ -13,9 +13,12 @@ effect: not yet run". This page never computes a pound effect by changing tags o
 from __future__ import annotations
 
 import json
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from dateutil import tz
 
 from .bridge_config import VERSION, lines_for, sections
 from .matching import needs_tag, paired_ids
@@ -23,6 +26,10 @@ from .report_files import bundle_figures, load_bundle, tile_costs, tile_gifts
 
 REFERENCE_FILE = "bridge-reference.json"
 WHATIF_FILE = "bridge-whatif.json"
+NOTES_FILE = "bridge-notes.json"
+_LONDON = tz.gettz("Europe/London")
+_REVIEW = "_Needs-Review"
+_QUEUE_OUT = {"withdrawal", "crypto_withdrawal"}
 TILES: Tuple[Tuple[str, str], ...] = (
     ("capital_gains", "Capital gains"),
     ("income", "Income"),
@@ -74,11 +81,13 @@ def bridge_model(desk: Any, period: Mapping[str, Any]) -> Dict[str, Any]:
     bundle = load_bundle(desk, period["start"], period["end"], year)
     reference, ref_problem = load_year_file(desk.root, REFERENCE_FILE, label)
     whatif, whatif_problem = load_year_file(desk.root, WHATIF_FILE, label)
+    notes, notes_problem = load_notes(desk.root, label)
     desk_tiles = desk_tile_values(bundle)
     rows = list(bundle.get("rows") or [])
     used = paired_ids(desk)
+    review = review_split(list(bundle.get("all_rows") or rows), rows, used, year)
     lines = [
-        _line(item, rows, used, whatif, label, year)
+        _apply_note(_line(item, rows, whatif, review), notes)
         for item in lines_for(year)
         if item["section"] != "F"
     ]
@@ -90,7 +99,12 @@ def bridge_model(desk: Any, period: Mapping[str, Any]) -> Dict[str, Any]:
         "tiles": tile_rows(desk_tiles, reference),
         "reference": _reference_view(reference),
         "remainder": remainder(desk_tiles, reference, whatif, lines),
-        "problems": [text for text in (ref_problem, whatif_problem) if text],
+        "problems": [text for text in (ref_problem, whatif_problem, notes_problem) if text],
+        "review": {
+            "difference": review["difference"],
+            "zero_count": str(review["zero_count"]),
+            "run_equivalent": str(len(review["primary"]) + review["zero_count"]),
+        },
         "whatif_loaded": whatif is not None,
     }
 
@@ -160,14 +174,151 @@ def remainder(
     return {"ready": True, "text": "", "why": "", "rows": rows, "pending": pending}
 
 
-def untagged_rows(rows: Sequence[Mapping[str, Any]], used: Any) -> List[Dict[str, str]]:
-    """Rows in the desk's needs-your-tag queue, largest first, with a likely cause."""
-    found = []
-    for row in rows:
-        if not needs_tag([row], used):
+def load_notes(root: Path, label: str) -> Tuple[Dict[str, Any], str]:
+    """Optional local wording per line id, from ``bridge-notes.json``.
+
+    Entries under the tax year label win; line ids at the top level apply to every year.
+    """
+    path = Path(root) / NOTES_FILE
+    if not path.is_file():
+        return {}, ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, f"{NOTES_FILE} could not be read."
+    if not isinstance(data, dict):
+        return {}, ""
+    notes = {
+        key: value
+        for key, value in data.items()
+        if isinstance(value, dict) and parse_year(key) is None
+    }
+    block = data.get(label)
+    if isinstance(block, dict):
+        notes.update({key: value for key, value in block.items() if isinstance(value, dict)})
+    return notes, ""
+
+
+def review_split(
+    all_rows: Sequence[Mapping[str, Any]],
+    period_rows: Sequence[Mapping[str, Any]],
+    used: Any,
+    year: int,
+) -> Dict[str, Any]:
+    """Section C: the primary set, the needs-your-tag queue and why their counts differ.
+
+    The primary set copies the what-if run 5 rule: type ``_Needs-Review`` with a sell asset,
+    in the tax year by Europe/London date, valued at the sell value. Rows valued at nil are
+    kept out of the primary set and counted separately.
+    """
+    primary: List[Dict[str, str]] = []
+    zero = 0
+    keys = set()
+    for row in all_rows:
+        if str(row.get("type") or "") != _REVIEW or not str(row.get("sell_asset") or "").strip():
             continue
-        found.append(_drill(row, _cause(row)))
-    return sorted(found, key=lambda item: _dec(item["value"]) or Decimal(0), reverse=True)
+        if _london_year(row) != year:
+            continue
+        if (_dec(row.get("sell_value")) or Decimal(0)) == 0:
+            zero += 1
+            continue
+        primary.append(_drill(row, _cause(row)))
+        keys.add(_key(row))
+    primary.sort(key=lambda item: _dec(item["value"]) or Decimal(0), reverse=True)
+    queue_rows = [row for row in period_rows if needs_tag([row], used)]
+    queue = sorted(
+        (_drill(row, _cause(row)) for row in queue_rows),
+        key=lambda item: _dec(item["value"]) or Decimal(0),
+        reverse=True,
+    )
+    queue_keys = {_key(row) for row in queue_rows}
+    withdrawals = sum(
+        1
+        for row in queue_rows
+        if _key(row) not in keys and str(row.get("type") or "").casefold() in _QUEUE_OUT
+    )
+    return {
+        "primary": primary,
+        "queue": queue,
+        "zero_count": zero,
+        "difference": _difference(
+            len(primary),
+            len(queue),
+            len(keys - queue_keys),
+            withdrawals,
+            len(queue_keys - keys) - withdrawals,
+        ),
+    }
+
+
+def _difference(primary: int, queue: int, only_primary: int, withdrawals: int, other: int) -> str:
+    if primary == queue and not only_primary and not withdrawals and not other:
+        return ""
+    parts = []
+    if only_primary:
+        parts.append(
+            f"{only_primary} primary row(s) are not in the queue (already paired as an own-wallet"
+            " move, carrying a tag, or also receiving something)"
+        )
+    if withdrawals:
+        parts.append(
+            f"{withdrawals} queue row(s) are untagged Withdrawal rows, which the primary set"
+            " does not include"
+        )
+    if other:
+        parts.append(
+            f"{other} queue row(s) have no value or fall on the other side of the tax year"
+            " by UK date"
+        )
+    gap = primary - queue
+    sign = "+" if gap > 0 else ""
+    return f"Primary minus queue: {sign}{gap} rows. " + "; ".join(parts) + "."
+
+
+def _apply_note(line: Dict[str, Any], notes: Mapping[str, Any]) -> Dict[str, Any]:
+    note = notes.get(line["id"])
+    if not isinstance(note, Mapping):
+        return line
+    if str(note.get("text") or "").strip():
+        line["detail"] = str(note["text"]).strip()
+    if str(note.get("hmrc_ref") or "").strip():
+        line["refs"] = [str(note["hmrc_ref"]).strip()]
+    if str(note.get("status") or "").strip():
+        line["status"] = str(note["status"]).strip()
+    if str(note.get("who") or "").strip():
+        line["who"] = str(note["who"]).strip()
+    line["verdict"] = ""
+    return line
+
+
+def _london_year(row: Mapping[str, Any]) -> Optional[int]:
+    text = str(row.get("timestamp") or "").strip()
+    try:
+        if text.endswith(" UTC"):
+            moment = datetime.strptime(text, "%Y-%m-%dT%H:%M:%S UTC").replace(tzinfo=timezone.utc)
+        else:
+            moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+        day = moment.astimezone(_LONDON).date()
+    except ValueError:
+        try:
+            day = date.fromisoformat(str(row.get("date") or "")[:10])
+        except ValueError:
+            return None
+    return day.year + 1 if (day.month, day.day) >= (4, 6) else day.year
+
+
+def _key(row: Mapping[str, Any]) -> Tuple[str, ...]:
+    ident = str(row.get("id") or "")
+    if ident:
+        return (ident,)
+    fields = ("timestamp", "type", "sell_asset", "sell_quantity", "wallet")
+    return tuple(str(row.get(name) or "") for name in fields)
+
+
+def _total(found: Sequence[Mapping[str, str]]) -> Decimal:
+    return sum((_dec(row["value"]) or Decimal(0) for row in found), Decimal(0))
 
 
 def lp_rows(rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, str]]:
@@ -217,19 +368,18 @@ def zero_gift_received(rows: Sequence[Mapping[str, Any]]) -> int:
 def _line(
     item: Mapping[str, Any],
     rows: Sequence[Mapping[str, Any]],
-    used: Any,
     whatif: Optional[Mapping[str, Any]],
-    label: str,
-    year: int,
+    review: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    del label, year
     line = dict(item)
     line.update({"rows": [], "groups": [], "count": "", "value": "", "verdict": ""})
     kind = item.get("kind")
-    if kind == "untagged":
-        found = untagged_rows(rows, used)
-        total = sum((_dec(row["value"]) or Decimal(0) for row in found), Decimal(0))
-        line.update(rows=found[:_TOP], count=str(len(found)), value=_gbp(total))
+    if kind == "review_primary":
+        found = review["primary"]
+        line.update(rows=found[:_TOP], count=str(len(found)), value=_gbp(_total(found)))
+    elif kind == "untagged":
+        found = review["queue"]
+        line.update(count=str(len(found)), value=_gbp(_total(found)))
     elif kind == "lp":
         found = lp_rows(rows)
         line.update(rows=found, groups=lp_groups(found), count=str(len(found)))
@@ -242,7 +392,7 @@ def _line(
 def _effect(line: Dict[str, Any], kind: Any, whatif: Optional[Mapping[str, Any]]) -> None:
     line["effect_value"] = None
     line["tile"] = ""
-    if kind in {"untagged", "zero_gift_received"} or line["section"] == "A":
+    if kind in {"untagged", "review_primary", "zero_gift_received"} or line["section"] == "A":
         line["effect"] = "\u2014"
         line["effect_kind"] = "none"
         return

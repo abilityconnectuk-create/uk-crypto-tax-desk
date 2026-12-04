@@ -98,13 +98,24 @@ _LINES: Tuple[Dict[str, Any], ...] = (
         "refs": (),
     },
     {
-        "id": "c-untagged",
+        "id": "c-primary",
+        "section": "C",
+        "kind": "review_primary",
+        "title": "Rows with no confirmed tag and a value",
+        "detail": (
+            "Rows still typed _Needs-Review with something sent out and a value above £0,"
+            " in the tax year by UK date. This is the set the what-if runs count. Count and"
+            " value only; no pound effect is estimated."
+        ),
+        "refs": (),
+    },
+    {
+        "id": "c-queue",
         "section": "C",
         "kind": "untagged",
-        "title": "Untagged rows in Review",
+        "title": "Needs-your-tag queue",
         "detail": (
-            "Rows still waiting for a tag in the desk's Review queue. Count and value only;"
-            " no pound effect is estimated."
+            "The desk's Review queue: unpaired outgoing rows with no tag. Count and value only."
         ),
         "refs": (),
     },
