@@ -100,6 +100,9 @@ def test_new_pages_and_import_detection(tmp_path: Path) -> None:
         assert "1f6feb" in style.casefold()
         script = browser.get("/static/desk.js")
         assert "ukctd-theme" in script
+        assert "prefers-color-scheme" not in style
+        assert "prefers-color-scheme" not in script
+        assert 'title="UK Crypto Tax Desk"' in home
     finally:
         httpd.shutdown()
         thread.join(timeout=5)

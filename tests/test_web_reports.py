@@ -149,11 +149,12 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
         complete_page = browser.get("/reports/complete?tax_year=2026")
         complete_csv = browser.get_bytes("/reports/files/complete.csv?tax_year=2026")
         ledgers = browser.get("/reports/ledgers?tax_year=2026")
+        home = browser.get("/?tax_year=2026")
     finally:
         httpd.shutdown()
         thread.join(timeout=5)
         httpd.server_close()
-    assert "Open the complete tax report" in page
+    assert "Complete Tax Report" in page
     assert "SA108 boxes" in complete_page
     assert "TR3 income" in complete_page
     assert "Capital gains disposals by asset" in complete_page
@@ -166,16 +167,29 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     assert b"\r" not in complete_csv
     assert b"Unconfirmed" in complete_csv
     assert b"SA108" in complete_csv
-    assert "2026/27 (Ongoing)" in page
+    assert "2026-27 tax year (Ongoing)" in page
+    assert page.count("<h1") == 1
+    assert '<p class="ty-banner-unconfirmed" title="Unconfirmed' in page
+    assert 'class="ty-year-menu"' in page
+    assert 'href="/reports?tax_year=2026"' in page
+    assert 'class="year-chip"' not in page
+    assert 'class="year-chip"' in home
+    assert 'aria-label="Tax year 2025/26"' in home
+    assert 'href="/?tax_year=2025"' in home
     assert "Mark as done" in page
     assert "Ready to file" in page
     assert "Capital gains" in page
     assert "Other gains" in page
-    assert "Costs and expenses" in page
-    assert "Gifts, donations and lost" in page
+    assert "Costs &amp; expenses" in page
+    assert "Gifts, donations &amp; lost assets" in page
     assert "View transactions" in page
     assert "Previous reports" in page
-    assert "31 January 2028" in page
+    assert "31 Jan 2028" in page
+    assert "2026-27 tax year" in page
+    assert "Your figures" in page
+    assert "Checklist" in page
+    assert "More pages" in page
+    assert "Desk settings" in page
     assert "Unconfirmed" in page
     assert "Done" in done
     assert b"\r" not in downloaded
