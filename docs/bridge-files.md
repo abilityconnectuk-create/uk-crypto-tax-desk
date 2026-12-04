@@ -32,15 +32,15 @@ shows the desk side alone.
 ## `bridge-whatif.json`
 
 Pound effects computed elsewhere from isolated what-if copies, keyed by bridge line id (the ids
-are in `src/bittytax/web/bridge_config.py`, for example `d-lp`). A line without an entry shows
+are in `src/bittytax/web/bridge_config.py`, for example `d-lp`). Each effect is the ruled desk
+minus the live desk, measured on its own against the live desk. A line without an entry shows
 "£ effect: not yet run".
 
 ```json
 {
   "<tax year label>": {
     "<line id>": {
-      "effect_gbp": "<decimal string>",
-      "tile": "<optional: capital_gains | income | costs | other_gains | gifts>",
+      "effects": {"<tile>": "<decimal string>", "<another tile>": "<decimal string>"},
       "row_count": "<integer>",
       "status": "<text: \"confirmed\" only once Tilly and Mark confirm>",
       "who": "<text: who ruled it>",
@@ -50,9 +50,20 @@ are in `src/bittytax/web/bridge_config.py`, for example `d-lp`). A line without 
 }
 ```
 
-The unexplained remainder (section F) is Koinly in indicative pounds minus the desk, per tile,
-less the effects whose `tile` is set. It shows "cannot be calculated yet" until both files are
-loaded.
+Tiles are `capital_gains`, `income`, `costs`, `other_gains` and `gifts`. A line can carry one
+tile or several, for example income and capital gains. The older form, a single `effect_gbp`
+with an optional `tile`, still works; an effect with no tile is listed but left out of the
+sums.
+
+Section F shows, per tile:
+
+- **Unexplained remainder**: Koinly in indicative pounds minus the live desk. Nothing is taken
+  off. It needs `bridge-reference.json`; until then it reads "cannot be calculated yet".
+- **Effect of rulings, live desk to ruled desk**: each loaded effect, the sum per tile, and
+  "Koinly minus ruled desk (indicative) = remainder minus sum of effects".
+- Under Costs, the three desk fee sub-lines (fees on disposals, network fees on transfers,
+  income and futures expenses), each with the remainder as it would read without that sub-line.
+  Display only.
 
 ## `bridge-notes.json`
 

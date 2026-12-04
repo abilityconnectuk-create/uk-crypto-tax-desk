@@ -180,7 +180,13 @@ def _whatif() -> Dict[str, Any]:
                 "status": "confirmed: false",
                 "who": "Tilly",
                 "source": "sample",
-            }
+            },
+            "d-stakes": {
+                "effects": {"income": "-5.00", "capital_gains": "3.00"},
+                "status": "confirmed: false",
+                "who": "Tilly",
+                "source": "sample",
+            },
         }
     }
 
@@ -324,13 +330,58 @@ def test_with_the_files_koinly_is_dollars_plus_one_indicative_rate(
     assert capital["koinly_usd"] == "US$100.00"
     assert capital["koinly_gbp"] == "\u00a380.00"
     assert capital["difference"] == "\u00a340.00"
-    assert model["remainder"]["text"] == "cannot be calculated yet"
+    assert model["remainder"]["ready"] is True
+    assert model["remainder"]["rows"][0]["value"] == "\u00a340.00"
+    assert model["remainder"]["effects"]["lines"] == []
     (tmp_path / "bridge-whatif.json").write_text(json.dumps(_whatif()), encoding="utf-8")
     model = bridge.bridge_model(SimpleNamespace(root=tmp_path), _PERIOD)
-    assert _line(model, "d-lp")["effect"] == "-\u00a312.00"
-    assert model["remainder"]["ready"] is True
-    assert model["remainder"]["rows"][0]["value"] == "\u00a352.00"
-    assert model["remainder"]["pending"] >= 1
+    assert _line(model, "d-lp")["effect"] == "Capital gains: -\u00a312.00"
+    assert _line(model, "d-stakes")["effect"] == "Capital gains: \u00a33.00; Income: -\u00a35.00"
+    remainder = model["remainder"]
+    assert remainder["rows"][0]["value"] == "\u00a340.00"
+    assert remainder["pending"] >= 1
+    effects = remainder["effects"]
+    assert [line["title"] for line in effects["lines"]] == [
+        _line(model, "d-stakes")["title"],
+        _line(model, "d-lp")["title"],
+    ]
+    assert effects["sum"][:2] == ["-\u00a39.00", "-\u00a35.00"]
+    capital, income = effects["ruled"][:2]
+    assert (capital["value"], capital["remainder"], capital["sum"]) == (
+        "\u00a349.00",
+        "\u00a340.00",
+        "-\u00a39.00",
+    )
+    assert income["value"] == "\u00a35.00"
+
+
+def test_legacy_single_effect_without_a_tile_is_listed_but_not_summed() -> None:
+    assert bridge.effects_of({"effect_gbp": "-2.50"}) == {"": bridge.Decimal("-2.50")}
+    assert bridge.effects_of({"effect_gbp": "1", "tile": "income"}) == {
+        "income": bridge.Decimal("1")
+    }
+    assert bridge.effects_of({"effects": {"income": "x", "nonsense": "4"}}) == {}
+    line = {"title": "Sample", "effect_map": {"": bridge.Decimal("-2.50")}}
+    block = bridge.effects_block([line], {"capital_gains": bridge.Decimal("10")})
+    assert block["unassigned"] == "-\u00a32.50"
+    assert block["sum"][0] == "\u00a30.00"
+
+
+def test_costs_difference_is_split_by_the_three_fee_sublines(tmp_path: Path, sample: None) -> None:
+    del sample
+    (tmp_path / "bridge-reference.json").write_text(json.dumps(_reference()), encoding="utf-8")
+    model = bridge.bridge_model(SimpleNamespace(root=tmp_path), _PERIOD)
+    assert [part["title"] for part in model["cost_parts"]] == [
+        "Fees on disposals",
+        "Network fees on transfers",
+        "Income and futures expenses",
+    ]
+    assert model["cost_parts"][0]["desk"] == "\u00a31.00"
+    costs = model["remainder"]["rows"][2]
+    assert costs["value"] == "\u00a37.00"
+    split = model["remainder"]["costs_split"]
+    assert split[0]["without"] == "\u00a38.00"
+    assert split[1]["without"] == "\u00a37.00"
 
 
 def _get(url: str) -> str:
@@ -369,4 +420,7 @@ def test_the_page_renders_with_and_without_the_files(tmp_path: Path, sample: Non
     assert "US$100.00" in loaded
     assert "indicative, not tax" in loaded
     assert "-\u00a312.00" in loaded
+    assert "Effect of rulings, live desk to ruled desk" in loaded
+    assert "Koinly minus ruled desk" in loaded
+    assert "Remainder without it" in loaded
     assert 'href="/reports/bridge?tax_year=2026"' in reports

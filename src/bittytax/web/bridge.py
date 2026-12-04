@@ -83,6 +83,7 @@ def bridge_model(desk: Any, period: Mapping[str, Any]) -> Dict[str, Any]:
     whatif, whatif_problem = load_year_file(desk.root, WHATIF_FILE, label)
     notes, notes_problem = load_notes(desk.root, label)
     desk_tiles = desk_tile_values(bundle)
+    parts = cost_parts(bundle)
     rows = list(bundle.get("rows") or [])
     used = paired_ids(desk)
     review = review_split(list(bundle.get("all_rows") or rows), rows, used, year)
@@ -97,8 +98,11 @@ def bridge_model(desk: Any, period: Mapping[str, Any]) -> Dict[str, Any]:
         "version": VERSION,
         "sections": _grouped(lines),
         "tiles": tile_rows(desk_tiles, reference),
+        "cost_parts": [
+            {"title": title, "desk": _gbp(value), "note": note} for title, value, note in parts
+        ],
         "reference": _reference_view(reference),
-        "remainder": remainder(desk_tiles, reference, whatif, lines),
+        "remainder": remainder(desk_tiles, reference, lines, parts),
         "problems": [text for text in (ref_problem, whatif_problem, notes_problem) if text],
         "review": {
             "difference": review["difference"],
@@ -141,37 +145,105 @@ def tile_rows(
     return rows
 
 
+_COST_PARTS: Tuple[Tuple[str, str, str], ...] = (
+    ("disposal_fees", "Fees on disposals", ""),
+    (
+        "transfer_fees",
+        "Network fees on transfers",
+        "already counted in gains as a small disposal; shown for comparison only",
+    ),
+    ("income_futures", "Income and futures expenses", ""),
+)
+
+
+def cost_parts(bundle: Mapping[str, Any]) -> List[Tuple[str, Decimal, str]]:
+    """The three fee sub-lines of the desk Costs tile, as on the tax year page."""
+    tile = tile_costs(bundle)
+    return [(title, _dec(tile.get(key)) or Decimal(0), note) for key, title, note in _COST_PARTS]
+
+
 def remainder(
     desk_tiles: Mapping[str, Decimal],
     reference: Optional[Mapping[str, Any]],
-    whatif: Optional[Mapping[str, Any]],
     lines: Sequence[Mapping[str, Any]],
+    parts: Sequence[Tuple[str, Decimal, str]] = (),
 ) -> Dict[str, Any]:
-    """Koinly (indicative pounds) minus desk, per tile, less the loaded pound effects."""
+    """Koinly (indicative pounds) minus the live desk per tile, with nothing taken off.
+
+    The effects of rulings (ruled desk minus live desk, each measured on its own against the
+    live desk) are listed separately, with Koinly minus the ruled desk beside them.
+    """
     rate = _rate(reference)
     koinly = (reference or {}).get("koinly_usd") or {}
-    missing = []
     if rate is None or not isinstance(koinly, Mapping):
-        missing.append("Koinly reference not loaded")
-    if whatif is None:
-        missing.append("no \u00a3 effects loaded")
-    if missing:
-        return {"ready": False, "text": CANNOT, "why": "; ".join(missing), "rows": []}
-    effects: Dict[str, Decimal] = {}
-    for line in lines:
-        effect = line.get("effect_value")
-        if effect is not None and line.get("tile"):
-            effects[line["tile"]] = effects.get(line["tile"], Decimal(0)) + effect
+        return {"ready": False, "text": CANNOT, "why": "Koinly reference not loaded", "rows": []}
+    gaps: Dict[str, Optional[Decimal]] = {}
     rows = []
     for key, title in TILES:
         usd = _dec(koinly.get(key))
-        if usd is None or rate is None:
-            rows.append({"title": title, "value": CANNOT})
-            continue
-        gap = usd * rate - desk_tiles[key] - effects.get(key, Decimal(0))
-        rows.append({"title": title, "value": _gbp(gap)})
+        gaps[key] = usd * rate - desk_tiles[key] if usd is not None else None
+        rows.append({"key": key, "title": title, "value": _gbp(gaps[key]) or CANNOT})
+    costs_gap = gaps.get("costs")
+    split = [
+        {
+            "title": title,
+            "desk": _gbp(value),
+            "without": _gbp(costs_gap + value) if costs_gap is not None else CANNOT,
+            "note": note,
+        }
+        for title, value, note in parts
+    ]
     pending = sum(1 for line in lines if line.get("effect_kind") == "pending")
-    return {"ready": True, "text": "", "why": "", "rows": rows, "pending": pending}
+    return {
+        "ready": True,
+        "text": "",
+        "why": "",
+        "rows": rows,
+        "costs_split": split,
+        "effects": effects_block(lines, gaps),
+        "pending": pending,
+    }
+
+
+def effects_block(
+    lines: Sequence[Mapping[str, Any]], gaps: Mapping[str, Optional[Decimal]]
+) -> Dict[str, Any]:
+    loaded = [line for line in lines if line.get("effect_map")]
+    if not loaded:
+        return {"lines": [], "sum": [], "ruled": [], "unassigned": ""}
+    sums = {key: Decimal(0) for key, _title in TILES}
+    unassigned = Decimal(0)
+    rows = []
+    for line in loaded:
+        effects = line["effect_map"]
+        for key, value in effects.items():
+            if key in sums:
+                sums[key] += value
+            else:
+                unassigned += value
+        rows.append(
+            {
+                "title": line["title"],
+                "cells": [_gbp(effects.get(key)) for key, _title in TILES],
+            }
+        )
+    ruled = []
+    for key, title in TILES:
+        gap = gaps.get(key)
+        ruled.append(
+            {
+                "title": title,
+                "remainder": _gbp(gap) or CANNOT,
+                "sum": _gbp(sums[key]),
+                "value": _gbp(gap - sums[key]) if gap is not None else CANNOT,
+            }
+        )
+    return {
+        "lines": rows,
+        "sum": [_gbp(sums[key]) for key, _title in TILES],
+        "ruled": ruled,
+        "unassigned": _gbp(unassigned) if unassigned else "",
+    }
 
 
 def load_notes(root: Path, label: str) -> Tuple[Dict[str, Any], str]:
@@ -390,22 +462,26 @@ def _line(
 
 
 def _effect(line: Dict[str, Any], kind: Any, whatif: Optional[Mapping[str, Any]]) -> None:
-    line["effect_value"] = None
-    line["tile"] = ""
+    line["effect_map"] = {}
     if kind in {"untagged", "review_primary", "zero_gift_received"} or line["section"] == "A":
         line["effect"] = "\u2014"
         line["effect_kind"] = "none"
         return
     loaded = (whatif or {}).get(line["id"])
-    if not isinstance(loaded, Mapping) or _dec(loaded.get("effect_gbp")) is None:
+    effects = effects_of(loaded) if isinstance(loaded, Mapping) else {}
+    if not isinstance(loaded, Mapping) or not effects:
         line["effect"] = NOT_RUN
         line["effect_kind"] = "pending"
         return
-    value = _dec(loaded.get("effect_gbp"))
-    line["effect_value"] = value
-    line["effect"] = _gbp(value)
+    titles = dict(TILES)
+    line["effect_map"] = effects
+    if list(effects) == [""]:
+        line["effect"] = _gbp(effects[""])
+    else:
+        line["effect"] = "; ".join(
+            f"{titles.get(key, 'No tile')}: {_gbp(value)}" for key, value in effects.items()
+        )
     line["effect_kind"] = "loaded"
-    line["tile"] = str(loaded.get("tile") or "")
     line["source"] = str(loaded.get("source") or "")
     if loaded.get("row_count") is not None and not line["count"]:
         line["count"] = str(loaded.get("row_count"))
@@ -413,6 +489,25 @@ def _effect(line: Dict[str, Any], kind: Any, whatif: Optional[Mapping[str, Any]]
         line["status"] = "confirmed"
     if loaded.get("who"):
         line["who"] = str(loaded.get("who"))
+
+
+def effects_of(loaded: Mapping[str, Any]) -> Dict[str, Decimal]:
+    """``effects`` {tile: pounds}, or the older single ``effect_gbp`` with an optional tile."""
+    keys = dict(TILES)
+    raw = loaded.get("effects")
+    if isinstance(raw, Mapping):
+        found = {str(key): _dec(value) for key, value in raw.items() if str(key) in keys}
+        return {
+            key: value
+            for key, _title in TILES
+            for name, value in found.items()
+            if name == key and value is not None
+        }
+    value = _dec(loaded.get("effect_gbp"))
+    if value is None:
+        return {}
+    tile = str(loaded.get("tile") or "")
+    return {tile if tile in keys else "": value}
 
 
 def _grouped(lines: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:

@@ -81,6 +81,22 @@
                                 <td>{{ tile.difference }}</td>
                             {% endif %}
                         </tr>
+                        {% if tile.key == "costs" %}
+                            {% for part in view.cost_parts %}
+                                <tr class="br-subline">
+                                    <td>
+                                        {{ part.title }}
+                                        {% if part.note %}<span>({{ part.note }})</span>{% endif %}
+                                    </td>
+                                    <td>{{ part.desk }}</td>
+                                    {% if view.reference.loaded %}
+                                        <td></td>
+                                        <td></td>
+                                        <td></td>
+                                    {% endif %}
+                                </tr>
+                            {% endfor %}
+                        {% endif %}
                     {% endfor %}
                     {% if view.reference.net_usd %}
                         <tr>
@@ -106,9 +122,9 @@
                 </summary>
                 {% if section.letter == "F" %}
                     <div class="br-body">
-                        <p>Koinly (indicative pounds) minus desk, per tile, less the lines above that have a £ effect loaded.</p>
+                        <p>Koinly (indicative pounds) minus the live desk, per tile. Nothing is taken off.</p>
                         {% if view.remainder.ready %}
-                            <table class="ty-table">
+                            <table class="ty-table br-remainder">
                                 <thead>
                                     <tr>
                                         <th>Tile</th>
@@ -121,13 +137,69 @@
                                             <td>{{ row.title }}</td>
                                             <td>{{ row.value }}</td>
                                         </tr>
+                                        {% if row.key == "costs" %}
+                                            {% for part in view.remainder.costs_split %}
+                                                <tr class="br-subline">
+                                                    <td>
+                                                        {{ part.title }} on the desk: {{ part.desk }}
+                                                        {% if part.note %}<span>({{ part.note }})</span>{% endif %}
+                                                    </td>
+                                                    <td>Remainder without it: {{ part.without }}</td>
+                                                </tr>
+                                            {% endfor %}
+                                        {% endif %}
                                     {% endfor %}
                                 </tbody>
                             </table>
-                            {% if view.remainder.pending %}
+                            <h3 class="br-subhead">Effect of rulings, live desk to ruled desk</h3>
+                            {% if view.remainder.effects.lines %}
                                 <p class="br-note">
-                                    {{ view.remainder.pending }} line(s) above are not yet run, so the remainder still includes them.
+                                    Each effect is the ruled desk minus the live desk, measured on its own against the live desk on an isolated copy. Not signed off.
                                 </p>
+                                <table class="ty-table br-effects">
+                                    <thead>
+                                        <tr>
+                                            <th>Line</th>
+                                            {% for tile in view.tiles %}<th>{{ tile.title }}</th>{% endfor %}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for line in view.remainder.effects.lines %}
+                                            <tr>
+                                                <td>{{ line.title }}</td>
+                                                {% for cell in line.cells %}<td>{{ cell }}</td>{% endfor %}
+                                            </tr>
+                                        {% endfor %}
+                                        <tr class="br-sum">
+                                            <td>Sum of effects</td>
+                                            {% for cell in view.remainder.effects.sum %}<td>{{ cell }}</td>{% endfor %}
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                {% if view.remainder.effects.unassigned %}
+                                    <p class="br-note">Effects with no tile, not in the sums: {{ view.remainder.effects.unassigned }}.</p>
+                                {% endif %}
+                                <table class="ty-table br-ruled">
+                                    <thead>
+                                        <tr>
+                                            <th>Tile</th>
+                                            <th>Koinly minus ruled desk (£, indicative) = remainder minus sum of effects</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for row in view.remainder.effects.ruled %}
+                                            <tr>
+                                                <td>{{ row.title }}</td>
+                                                <td>{{ row.value }} = {{ row.remainder }} minus {{ row.sum }}</td>
+                                            </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            {% else %}
+                                <p class="br-note">No effects loaded yet.</p>
+                            {% endif %}
+                            {% if view.remainder.pending %}
+                                <p class="br-note">{{ view.remainder.pending }} line(s) above are not yet run.</p>
                             {% endif %}
                         {% else %}
                             <p class="br-cannot">Unexplained remainder: {{ view.remainder.text }} ({{ view.remainder.why }}).</p>
