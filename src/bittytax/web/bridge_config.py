@@ -19,7 +19,7 @@ _SECTIONS: Tuple[Tuple[str, str], ...] = (
     ("A", "Tile definitions"),
     ("B", "Currency and prices"),
     ("C", "Untagged rows in Review"),
-    ("D", "Treatments ruled differently from Koinly"),
+    ("D", "Improvements on Koinly, for Mark to decide: treatments ruled differently"),
     ("E", "Futures and perpetuals: income or capital"),
     ("F", "Unexplained remainder"),
 )
@@ -187,10 +187,10 @@ _LINES: Tuple[Dict[str, Any], ...] = (
         "detail": (
             "Rule Mark approved on 1 December 2026: an unrecognised exchange is miscellaneous"
             " income (SA100 box 17); a recognised or FCA-regulated one is capital (SA108"
-            " boxes 14 to 22). Accountant to confirm."
+            " boxes 14 to 22). Mark to decide."
         ),
         "refs": (),
-        "status": "accountant to confirm",
+        "status": "Mark to decide",
     },
     {
         "id": "e-futures-venues",

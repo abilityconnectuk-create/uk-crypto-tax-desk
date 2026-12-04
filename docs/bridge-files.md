@@ -61,7 +61,7 @@ Section F shows, per tile:
 
 - **Unexplained remainder**: Koinly in indicative pounds minus the live desk. Nothing is taken
   off. It needs `bridge-reference.json`; until then it reads "cannot be calculated yet".
-- **Effect of rulings, live desk to ruled desk**: each loaded effect, the sum per tile, and
+- **Effect of rulings, live desk to ruled desk** (headed "Improvements on Koinly, for Mark to decide" for 2024-25 and 2025-26): each loaded effect, the sum per tile, and
   "Koinly minus ruled desk (indicative) = remainder minus sum of effects".
 - Under Costs, the three desk fee sub-lines (fees on disposals, network fees on transfers,
   income and futures expenses), each with the remainder as it would read without that sub-line.
@@ -100,3 +100,40 @@ Section C shows two sets side by side, count and value only, with no pound effec
   and outgoing `_Needs-Review` rows with no tag, less own-wallet pairs, by UTC date.
 
 When the counts differ, a one-line reason is shown. They are never forced to match.
+## Koinly-mirror basis
+
+For the two years Mark signed off in Koinly — 2024-25 and 2025-26 — the desk shows a mirror of
+Koinly's own row results beside the Koinly tiles as signed off. It is off for 2026-27 and every
+later year. The mirror changes no desk record, figure or export: it only reads Koinly's exports
+and displays what they say.
+
+Put the Koinly export pack in `koinly-mirror/<year label>` inside the desk data folder, for
+example `koinly-mirror/2025-26`. Three files are matched by the end of their name, and the
+newest match in the folder is used:
+
+- `transaction_history.csv` — the transaction history export.
+- `capital_gains_report.csv` — the capital gains report.
+- `income_report.csv` — the income report (optional).
+
+The five tiles are built in US dollars as follows:
+
+- **Capital gains** — the sum of every `Gain / loss` in the capital gains report, including
+  Koinly's "External gain" rows when its "treat other gains as capital gains" setting is on.
+- **Other gains** — only the "External gain" rows from that report.
+- **Income** — the sum of `Value (USD)` in the income report. Without an income report, rows in
+  the history tagged Reward, Lending interest, Airdrop, Other income, Mining or Salary are used.
+- **Costs** — rows tagged Cost or Other fee (their `Net Value (USD)`), plus `Fee Value (USD)` on
+  rows of type Transfer only.
+- **Gifts** — rows tagged Gift, Donation, Lost or Stolen.
+
+Changes made in Koinly after the export can be listed in `adjustments.json` in the same folder.
+Each item has four fields: `label` (what changed), `usd` (the amount in US dollars), `tiles` (the
+tile keys it applies to) and `source` (where it came from). For example:
+
+```json
+[{"label": "Fee re-tagged in Koinly", "usd": "-12.50", "tiles": ["costs"], "source": "Koinly 2025-06"}]
+```
+
+The rulings list is shown as "Improvements on Koinly, for Mark to decide". Those items are
+applied to no figure; Mark decides each one. Line statuses that used to read "accountant to
+confirm" now read "Mark to decide".

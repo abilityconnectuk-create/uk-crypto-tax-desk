@@ -320,7 +320,7 @@ def test_without_the_optional_files_nothing_is_invented(tmp_path: Path, sample: 
     assert _line(model, "d-lp")["effect"] == "\u00a3 effect: not yet run"
     assert _line(model, "d-lp")["status"] == "confirmed: false"
     assert _line(model, "d-lp")["who"] == "Tilly"
-    assert _line(model, "e-futures")["status"] == "accountant to confirm"
+    assert _line(model, "e-futures")["status"] == "Mark to decide"
     assert all(line["verdict"] == "" for s in model["sections"] for line in s["lines"])
     assert _line(model, "d-eesee")["refs"] == []
 
@@ -469,6 +469,7 @@ def test_the_page_renders_with_and_without_the_files(tmp_path: Path, sample: Non
     assert "indicative, not tax" in loaded
     assert "-\u00a312.00" in loaded
     assert "Effect of rulings, live desk to ruled desk" in loaded
+    assert "Improvements on Koinly, for Mark to decide:" in loaded
     assert "Koinly minus ruled desk" in loaded
     assert "Remainder without it" in loaded
     assert 'href="/reports/bridge?tax_year=2026"' in reports

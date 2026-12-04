@@ -1,0 +1,119 @@
+# -*- coding: utf-8 -*-
+# Fork of BittyTax (AGPL-3.0). See LICENSE.
+"""Tests for the Koinly-mirror basis."""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Dict, List
+
+from bittytax.web import koinly_mirror as km
+
+TITLE = "Koinly report\n\n"
+
+
+def _write(folder: Path, name: str, header: str, rows: List[str]) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    path.write_text(TITLE + header + "\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    return path
+
+
+def _pack(root: Path, label: str = "2025-26") -> Path:
+    folder = root / km.MIRROR_DIR / label
+    _write(
+        folder,
+        "koinly_transaction_history.csv",
+        "Type,Tag,Net Value (USD),Fee Value (USD)",
+        [
+            "reward,Reward,1,0",
+            "withdrawal,Cost,2,0",
+            "withdrawal,Other fee,3,0",
+            'transfer,,0,"1,000"',
+            "withdrawal,Gift,4,0",
+            "withdrawal,Donation,5,0",
+            "withdrawal,Lost,6,0",
+            "withdrawal,Stolen,7,0",
+            "exchange,,8,9",
+        ],
+    )
+    _write(
+        folder,
+        "koinly_capital_gains_report.csv",
+        "Gain / loss,Notes",
+        ['"1,000",', '"2,000",External gain', "500,"],
+    )
+    return folder
+
+
+def test_enabled() -> None:
+    assert km.enabled(2025) is True
+    assert km.enabled(2026) is True
+    assert km.enabled(2027) is False
+
+
+def test_mirror_view_off(tmp_path: Path) -> None:
+    assert km.mirror_view(tmp_path, 2027, "2026-27", {}, None) == {"enabled": False}
+
+
+def test_tiles(tmp_path: Path) -> None:
+    folder = _pack(tmp_path)
+    history = km.read_report(folder / "koinly_transaction_history.csv")
+    gains = km.read_report(folder / "koinly_capital_gains_report.csv")
+    tiles = km.mirror_tiles(history, gains, None)
+    assert tiles["capital_gains"] == Decimal("3500")
+    assert tiles["other_gains"] == Decimal("2000")
+    assert tiles["income"] == Decimal("1")
+    assert tiles["costs"] == Decimal("1005")
+    assert tiles["gifts"] == Decimal("22")
+
+
+def test_income_report(tmp_path: Path) -> None:
+    folder = _pack(tmp_path)
+    _write(folder, "koinly_income_report.csv", "Value (USD)", ['"1,234"', "6"])
+    history = km.read_report(folder / "koinly_transaction_history.csv")
+    gains = km.read_report(folder / "koinly_capital_gains_report.csv")
+    income = km.read_report(folder / "koinly_income_report.csv")
+    tiles = km.mirror_tiles(history, gains, income)
+    assert tiles["income"] == Decimal("1240")
+
+
+def test_adjustments(tmp_path: Path) -> None:
+    folder = _pack(tmp_path)
+    (folder / km.ADJUSTMENTS).write_text(
+        json.dumps([{"label": "Fix", "usd": "10", "tiles": ["costs"], "source": "Koinly"}]),
+        encoding="utf-8",
+    )
+    view = km.mirror_view(tmp_path, 2025, "2025-26", {}, None)
+    assert view["ready"] is True
+    assert view["adjustments"][0]["label"] == "Fix"
+    costs = next(row for row in view["rows"] if row["key"] == "costs")
+    assert costs["mirror_usd"] == "US$1,015.00"
+
+
+def test_bad_adjustments(tmp_path: Path) -> None:
+    folder = _pack(tmp_path)
+    (folder / km.ADJUSTMENTS).write_text("{not json", encoding="utf-8")
+    view = km.mirror_view(tmp_path, 2025, "2025-26", {}, None)
+    assert view["ready"] is True
+    assert "could not be read" in view["why"]
+
+
+def test_gap_and_pounds(tmp_path: Path) -> None:
+    _pack(tmp_path)
+    signed: Dict[str, Any] = {"capital_gains": "3490"}
+    view = km.mirror_view(tmp_path, 2025, "2025-26", signed, Decimal("0.8"))
+    row = next(item for item in view["rows"] if item["key"] == "capital_gains")
+    assert row["gap_usd"] == "-US$10.00"
+    assert row["mirror_gbp"] == "\u00a32,800.00"
+    assert row["gap_gbp"] == "-\u00a38.00"
+    plain = km.mirror_view(tmp_path, 2025, "2025-26", signed, None)
+    assert plain["rows"][0]["mirror_gbp"] == ""
+
+
+def test_missing_pack(tmp_path: Path) -> None:
+    view = km.mirror_view(tmp_path, 2025, "2025-26", {}, None)
+    assert view["ready"] is False
+    assert "transaction_history.csv" in view["why"]

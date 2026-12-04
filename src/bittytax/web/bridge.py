@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from dateutil import tz
 
 from .bridge_config import VERSION, lines_for, sections
+from .koinly_mirror import mirror_view
 from .matching import needs_tag, paired_ids
 from .report_files import bundle_figures, load_bundle, tile_costs, tile_gifts
 
@@ -102,6 +103,7 @@ def bridge_model(desk: Any, period: Mapping[str, Any]) -> Dict[str, Any]:
             {"title": title, "desk": _gbp(value), "note": note} for title, value, note in parts
         ],
         "reference": _reference_view(reference),
+        "mirror": _mirror(desk.root, year, label, reference),
         "remainder": remainder(desk_tiles, reference, lines, parts),
         "problems": [text for text in (ref_problem, whatif_problem, notes_problem) if text],
         "review": {
@@ -111,6 +113,19 @@ def bridge_model(desk: Any, period: Mapping[str, Any]) -> Dict[str, Any]:
         },
         "whatif_loaded": whatif is not None,
     }
+
+
+def _mirror(
+    root: Path, year: int, label: str, reference: Optional[Mapping[str, Any]]
+) -> Dict[str, Any]:
+    koinly = (reference or {}).get("koinly_usd") or {}
+    view = mirror_view(
+        root, year, label, koinly if isinstance(koinly, Mapping) else {}, _rate(reference)
+    )
+    titles = dict(TILES)
+    for row in view.get("rows") or []:
+        row["title"] = titles.get(row["key"], row["key"])
+    return view
 
 
 def desk_tile_values(bundle: Mapping[str, Any]) -> Dict[str, Decimal]:

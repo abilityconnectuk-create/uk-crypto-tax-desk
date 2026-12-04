@@ -110,6 +110,53 @@
                 </tbody>
             </table>
         </section>
+        {% if view.mirror.enabled %}
+            <section class="ty-card br-mirror">
+                <div class="ty-card-head">
+                    <h2>Koinly-mirror basis</h2>
+                </div>
+                <p class="br-note">
+                    Default for {{ view.label }}: Koinly's own type, tag, value and gain per row, in US dollars, from the Koinly export. Desk records are not changed. Not signed off.
+                </p>
+                {% if view.mirror.ready %}
+                    <table class="ty-table br-tiles">
+                        <thead>
+                            <tr>
+                                <th>Tile</th>
+                                <th>Mirror (US$)</th>
+                                <th>Koinly as signed off (US$)</th>
+                                <th>Unexplained (US$)</th>
+                                <th>Mirror, indicative (£)</th>
+                                <th>Unexplained, indicative (£)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in view.mirror.rows %}
+                                <tr>
+                                    <td>{{ row.title }}</td>
+                                    <td>{{ row.mirror_usd }}</td>
+                                    <td>{{ row.koinly_usd }}</td>
+                                    <td>{{ row.gap_usd }}</td>
+                                    <td>{{ row.mirror_gbp }}</td>
+                                    <td>{{ row.gap_gbp }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% if view.mirror.adjustments %}
+                        <p class="br-note">Koinly changes made after the export, included above:</p>
+                        <ul class="br-groups">
+                            {% for item in view.mirror.adjustments %}
+                                <li>{{ item.label }}: {{ item.usd }} ({{ item.tiles }}). {{ item.source }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                    {% if view.mirror.why %}<p class="br-note">{{ view.mirror.why }}</p>{% endif %}
+                {% else %}
+                    <p class="br-cannot">{{ view.mirror.why }}</p>
+                {% endif %}
+            </section>
+        {% endif %}
         {% for section in view.sections %}
             <details class="ty-card br-section"
                      {% if section.letter in ["C", "D", "F"] %}open{% endif %}>
@@ -151,7 +198,13 @@
                                     {% endfor %}
                                 </tbody>
                             </table>
-                            <h3 class="br-subhead">Effect of rulings, live desk to ruled desk</h3>
+                            <h3 class="br-subhead">
+                                {% if view.mirror.enabled %}Improvements on Koinly, for Mark to decide:{% endif %}
+                                Effect of rulings, live desk to ruled desk
+                            </h3>
+                            {% if view.mirror.enabled %}
+                                <p class="br-note">Shown with their £ effects and applied to no figure. Mark decides each one.</p>
+                            {% endif %}
                             {% if view.remainder.effects.lines %}
                                 <p class="br-note">
                                     Each effect is the ruled desk minus the live desk, measured on its own against the live desk on an isolated copy. Not signed off.
