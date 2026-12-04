@@ -134,6 +134,9 @@
         </section>
         <div class="ty-section-head">
             <h2>Your figures</h2>
+            {% if view.period.kind == "tax" %}
+                <a href="/reports/bridge?tax_year={{ view.period.year }}">Reconcile with Koinly →</a>
+            {% endif %}
         </div>
         {% set fig = ly.figures %}
         <section class="ty-card ty-figures" aria-label="Your figures">

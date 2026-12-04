@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block body %}
+    {% macro drill(rows, caption) %}
+        {% if rows %}
+            <details class="br-drill">
+                <summary>{{ caption }}</summary>
+                <table class="ty-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Asset</th>
+                            <th>Qty</th>
+                            <th>Type</th>
+                            <th>Value</th>
+                            <th>Likely cause</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr>
+                                <td>{{ row.date }}</td>
+                                <td>{{ row.asset }}</td>
+                                <td>{{ row.quantity }}</td>
+                                <td>{{ row.type }}</td>
+                                <td>£{{ row.value }}</td>
+                                <td>{{ row.cause }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </details>
+        {% endif %}
+    {% endmacro %}
+    <div class="ty-page br-page">
+        <div class="ty-head">
+            <div class="ty-head-main">
+                <h1 class="br-title">Reconcile with Koinly · {{ view.label }}</h1>
+                <p class="ty-meta">
+                    <a href="/reports?tax_year={{ view.year }}">Back to the {{ view.label }} tax year</a>
+                    <span class="ty-dot"></span>
+                    <span>Read only. This page never edits a desk or Koinly figure.</span>
+                    <span class="ty-dot"></span>
+                    <span>Bridge lines version {{ view.version }}</span>
+                </p>
+            </div>
+        </div>
+        {% for problem in view.problems %}<p class="ty-banner-unconfirmed">{{ problem }}</p>{% endfor %}
+        <section class="ty-card" aria-labelledby="br-tiles">
+            <div class="ty-card-head">
+                <h2 id="br-tiles">Desk and Koinly side by side</h2>
+                {% if view.reference.loaded %}
+                    <p>
+                        Koinly as signed off, in US dollars, converted at £{{ view.reference.rate }} per US$1{% if view.reference.rate_label %} ({{ view.reference.rate_label }}){% endif %}. The pound figures are indicative, not tax.
+                        {% if view.reference.signed_off %}Signed off: {{ view.reference.signed_off }}.{% endif %}
+                    </p>
+                {% else %}
+                    <p>Koinly reference not loaded. The desk side is shown on its own.</p>
+                {% endif %}
+            </div>
+            <table class="ty-table br-tiles">
+                <thead>
+                    <tr>
+                        <th>Tile</th>
+                        <th>Desk (£)</th>
+                        {% if view.reference.loaded %}
+                            <th>Koinly as signed off (US$)</th>
+                            <th>Koinly, indicative (£)</th>
+                            <th>Koinly minus desk (£, indicative)</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for tile in view.tiles %}
+                        <tr>
+                            <td>{{ tile.title }}</td>
+                            <td>{{ tile.desk }}</td>
+                            {% if view.reference.loaded %}
+                                <td>{{ tile.koinly_usd }}</td>
+                                <td>{{ tile.koinly_gbp }}</td>
+                                <td>{{ tile.difference }}</td>
+                            {% endif %}
+                        </tr>
+                    {% endfor %}
+                    {% if view.reference.net_usd %}
+                        <tr>
+                            <td>Koinly net as signed off</td>
+                            <td></td>
+                            <td>{{ view.reference.net_usd }}</td>
+                            <td></td>
+                            <td></td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </section>
+        {% for section in view.sections %}
+            <details class="ty-card br-section"
+                     {% if section.letter in ["C", "D", "F"] %}open{% endif %}>
+                <summary class="ty-check-row">
+                    <span class="br-letter">{{ section.letter }}</span>
+                    <span class="ty-check-text">
+                        <strong>{{ section.title }}</strong>
+                    </span>
+                    <span class="ty-chevron">{{ ui.icon("chevron-down") }}</span>
+                </summary>
+                {% if section.letter == "F" %}
+                    <div class="br-body">
+                        <p>Koinly (indicative pounds) minus desk, per tile, less the lines above that have a £ effect loaded.</p>
+                        {% if view.remainder.ready %}
+                            <table class="ty-table">
+                                <thead>
+                                    <tr>
+                                        <th>Tile</th>
+                                        <th>Unexplained remainder (£, indicative)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in view.remainder.rows %}
+                                        <tr>
+                                            <td>{{ row.title }}</td>
+                                            <td>{{ row.value }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                            {% if view.remainder.pending %}
+                                <p class="br-note">
+                                    {{ view.remainder.pending }} line(s) above are not yet run, so the remainder still includes them.
+                                </p>
+                            {% endif %}
+                        {% else %}
+                            <p class="br-cannot">Unexplained remainder: {{ view.remainder.text }} ({{ view.remainder.why }}).</p>
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <table class="ty-table br-lines">
+                        <thead>
+                            <tr>
+                                <th>Line</th>
+                                <th>£ effect</th>
+                                <th>Rows</th>
+                                <th>HMRC ref</th>
+                                <th>Status</th>
+                                <th>Who ruled</th>
+                                <th>Verdict</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for line in section.lines %}
+                                <tr id="br-{{ line.id }}">
+                                    <td class="br-line">
+                                        <strong>{{ line.title }}</strong>
+                                        <span>{{ line.detail }}</span>
+                                        {% if line.id == "b-rate" and view.reference.loaded %}
+                                            <span>Rate used: £{{ view.reference.rate }} per US$1. {{ view.reference.rate_label }}</span>
+                                        {% endif %}
+                                        {% if line.value %}<span>Gross value: <strong>{{ line.value }}</strong></span>{% endif %}
+                                        {% if line.source %}<span>Source: {{ line.source }}</span>{% endif %}
+                                        {% if line.groups %}
+                                            <ul class="br-groups">
+                                                {% for group in line.groups %}
+                                                    <li>{{ group.direction }}, typed {{ group.type }}: {{ group.count }} rows, {{ group.value }}</li>
+                                                {% endfor %}
+                                            </ul>
+                                        {% endif %}
+                                        {% if line.kind == "untagged" %}
+                                            {{ drill(line.rows, "Top " ~ line.rows|length ~ " rows by size") }}
+                                        {% else %}
+                                            {{ drill(line.rows, "Show " ~ line.rows|length ~ " rows") }}
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ line.effect }}</td>
+                                    <td>{{ line.count }}</td>
+                                    <td>{{ line.refs|join(", ") }}</td>
+                                    <td>{{ line.status }}</td>
+                                    <td>{{ line.who }}</td>
+                                    <td class="br-verdict">{{ line.verdict }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% endif %}
+            </details>
+        {% endfor %}
+        <p class="ty-banner-unconfirmed">
+            Verdicts (Koinly error, desk gap or agreed difference) are set later by Tilly, only with Mark's yes. Status stays "confirmed: false" until Tilly and Mark confirm.
+        </p>
+    </div>
+{% endblock %}

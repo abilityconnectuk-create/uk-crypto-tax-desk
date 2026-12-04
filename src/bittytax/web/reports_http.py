@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import calc_jobs
+from .bridge import bridge_model, parse_year
 from .errors import DeskError
 from .koinly_compare import (
     _blocks,
@@ -68,7 +69,7 @@ def dispatch(handler: Any, desk: Any, method: str, path: str) -> None:
     if path == "/reports/ledgers/negligible" and method == "POST":
         _negligible(handler, desk)
         return
-    if path.startswith("/reports/compare"):
+    if path.startswith("/reports/compare") or path == "/reports/bridge":
         if _compare_route(handler, desk, method, path):
             return
     match = _FILE.match(path)
@@ -79,7 +80,9 @@ def dispatch(handler: Any, desk: Any, method: str, path: str) -> None:
 
 
 def _compare_route(handler: Any, desk: Any, method: str, path: str) -> bool:
-    if path == "/reports/compare" and method == "GET":
+    if path == "/reports/bridge" and method == "GET":
+        _bridge(handler, desk)
+    elif path == "/reports/compare" and method == "GET":
         _compare(handler, desk)
     elif path == "/reports/compare" and method == "POST":
         _compare_post(handler, desk)
@@ -148,6 +151,21 @@ def _complete_page(handler: Any, desk: Any) -> None:
         section="reports",
         tax_year=year,
         view=view,
+    )
+
+
+def _bridge(handler: Any, desk: Any) -> None:
+    query = parse_qs(urlparse(handler.path).query)
+    wanted = parse_year(_first(query, "year") or _first(query, "tax_year"))
+    period = resolve_period(_today(), str(wanted) if wanted else "")
+    year = int(period["year"])
+    handler._page(
+        "bridge.html",
+        "Reconcile with Koinly",
+        section="reports",
+        tax_year=year,
+        years=_switcher_years(),
+        view=bridge_model(desk, period),
     )
 
 

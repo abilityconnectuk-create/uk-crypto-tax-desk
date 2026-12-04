@@ -1536,3 +1536,25 @@ body {background: var(--bg);}
 .brand-name {font-size: 12.5px; letter-spacing: -0.01em;}
 .ty-page .ty-fig-sub {display: block; margin-top: 8px; font-size: 12px; color: var(--ink);}
 .ty-page .ty-fig-sub strong {color: var(--navy); font-weight: 600; font-variant-numeric: tabular-nums;}
+
+/* Reconcile with Koinly (bridge) page */
+.ty-page.br-page { max-width: 1040px; }
+.ty-page .br-title { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--navy); }
+.ty-page .br-section { margin-top: 16px; }
+.ty-page .br-letter { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--chip); color: var(--navy); font-weight: 600; font-size: 13px; }
+.ty-page .br-lines td { vertical-align: top; }
+.ty-page .br-line strong { display: block; color: var(--navy); font-weight: 600; }
+.ty-page .br-line span { display: block; color: var(--ink); font-size: 12.5px; margin-top: 2px; }
+.ty-page .br-line span strong { display: inline; }
+.ty-page .br-groups { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink); }
+.ty-page .br-drill { margin-top: 8px; }
+.ty-page .br-drill summary { cursor: pointer; color: var(--blue); font-size: 12.5px; font-weight: 500; }
+.ty-page .br-drill .ty-table th, .ty-page .br-drill .ty-table td { padding: 6px 10px; font-size: 12.5px; }
+.ty-page .br-verdict { min-width: 90px; }
+.ty-page .br-body { padding: 0 18px 16px; font-size: 13px; color: var(--ink); }
+.ty-page .br-cannot { color: var(--navy); font-weight: 500; }
+.ty-page .br-note { font-size: 12.5px; }
+.ty-page .br-tiles td:not(:first-child), .ty-page .br-tiles th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px) { .ty-page .br-lines { display: block; overflow-x: auto; } }
+.ty-page .br-lines td:nth-child(2) { min-width: 104px; }
+.ty-page .br-lines td:nth-child(4) { min-width: 120px; font-variant-numeric: tabular-nums; }
