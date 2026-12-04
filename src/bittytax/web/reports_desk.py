@@ -14,6 +14,7 @@ from .errors import DeskError
 from .filing import readiness
 from .report_files import bundle_figures, catalogue, gains_by_month, load_bundle
 from .report_io import BANNER, pence, read_json, unconfirmed_lines, write_json
+from .tax_year_view import tax_year_layout
 from .taxyear import tax_year_containing
 
 FIRST_ENDING_YEAR = 2020
@@ -92,7 +93,7 @@ def page_model(
     status = "Done" if _same_figures(latest, figures) else "In progress"
     lines = unconfirmed_lines(year)
     checklist = readiness(desk, year, when)
-    return {
+    model = {
         "period": {
             "kind": period["kind"],
             "year": year,
@@ -108,7 +109,10 @@ def page_model(
         ),
         "checklist": checklist,
         "figures": figures,
-        "months": [{"label": _month_label(key), "gain": pence(amount)} for key, amount in months],
+        "months": [
+            {"key": key, "label": _month_label(key), "gain": pence(amount)}
+            for key, amount in months
+        ],
         "chart": month_chart(months),
         "snapshots": list(reversed(shots)),
         "deadline": filing_deadline(year),
@@ -121,6 +125,8 @@ def page_model(
             "gifts": "Lost and stolen tokens are listed and are not disposals.",
         },
     }
+    model["layout"] = tax_year_layout(model, len(bundle.get("rows") or []))
+    return model
 
 
 def mark_done(

@@ -153,7 +153,7 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
         httpd.shutdown()
         thread.join(timeout=5)
         httpd.server_close()
-    assert "Open the complete tax report" in page
+    assert "Complete Tax Report" in page
     assert "SA108 boxes" in complete_page
     assert "TR3 income" in complete_page
     assert "Capital gains disposals by asset" in complete_page
@@ -166,16 +166,21 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     assert b"\r" not in complete_csv
     assert b"Unconfirmed" in complete_csv
     assert b"SA108" in complete_csv
-    assert "2026/27 (Ongoing)" in page
+    assert "2026-27 tax year (Ongoing)" in page
     assert "Mark as done" in page
     assert "Ready to file" in page
     assert "Capital gains" in page
     assert "Other gains" in page
-    assert "Costs and expenses" in page
-    assert "Gifts, donations and lost" in page
+    assert "Costs &amp; expenses" in page
+    assert "Gifts, donations &amp; lost assets" in page
     assert "View transactions" in page
     assert "Previous reports" in page
-    assert "31 January 2028" in page
+    assert "31 Jan 2028" in page
+    assert "2026-27 tax year" in page
+    assert "Your figures" in page
+    assert "Checklist" in page
+    assert "More pages" in page
+    assert "Desk settings" in page
     assert "Unconfirmed" in page
     assert "Done" in done
     assert b"\r" not in downloaded
