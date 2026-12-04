@@ -149,6 +149,7 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
         complete_page = browser.get("/reports/complete?tax_year=2026")
         complete_csv = browser.get_bytes("/reports/files/complete.csv?tax_year=2026")
         ledgers = browser.get("/reports/ledgers?tax_year=2026")
+        home = browser.get("/?tax_year=2026")
     finally:
         httpd.shutdown()
         thread.join(timeout=5)
@@ -167,6 +168,13 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     assert b"Unconfirmed" in complete_csv
     assert b"SA108" in complete_csv
     assert "2026-27 tax year (Ongoing)" in page
+    assert page.count("<h1") == 1
+    assert 'class="ty-year-menu"' in page
+    assert 'href="/reports?tax_year=2026"' in page
+    assert 'class="year-chip"' not in page
+    assert 'class="year-chip"' in home
+    assert 'aria-label="Tax year 2025/26"' in home
+    assert 'href="/?tax_year=2025"' in home
     assert "Mark as done" in page
     assert "Ready to file" in page
     assert "Capital gains" in page

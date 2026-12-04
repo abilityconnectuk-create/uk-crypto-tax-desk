@@ -837,7 +837,7 @@ body.is-gate main {
   box-shadow: var(--shadow);
 }
 
-body.is-flow .sidebar, body.is-flow .menu-btn, body.is-flow .year-switch { display: none; }
+body.is-flow .sidebar, body.is-flow .menu-btn, body.is-flow .year-switch, body.is-flow .year-chip { display: none; }
 body.is-flow .app { display: block; }
 
 @media (max-width: 900px) {
@@ -1120,11 +1120,6 @@ details.nav-more a { font-size: 13px; }
   font-weight: 700;
 }
 
-.year-switch select {
-  height: 32px;
-  font-size: 13px;
-}
-
 html.nav-collapsed .beta-pill,
 html.nav-collapsed .nav-more summary { display: none; }
 .sidebar nav a { min-height: 0; }
@@ -1147,15 +1142,6 @@ html.nav-collapsed .nav-more summary { display: none; }
 .ty-deadline { flex: none; }
 .ty-head-main { min-width: 0; }
 .ty-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ty-year-form { margin: 0; }
-.ty-page select.ty-year {
-  appearance: none; -webkit-appearance: none;
-  border: 0; background-color: transparent; color: var(--navy);
-  font-size: 26px; font-weight: 700; letter-spacing: -0.02em;
-  padding: 0 28px 0 0; min-height: 0; cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m7 10 5 5 5-5' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 2px center; background-size: 20px;
-}
 .ty-pill {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; font-weight: 500; color: var(--muted);
@@ -1285,4 +1271,201 @@ details[open] > summary .ty-chevron { transform: rotate(180deg); }
   .ty-fig.main { grid-row: auto; border-right: 0; }
   .ty-fig.wide { grid-row: auto; }
   .ty-figures .ty-fig.wide:nth-child(4) { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+
+/* Tax year picker (Engy deepseek-v4.1-flash draft) */
+.ty-page .ty-year-menu {
+    position: relative;
+    display: inline-block;
+}
+
+.ty-page .ty-year-menu > summary {
+    list-style: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ty-page .ty-year-menu > summary::-webkit-details-marker {
+    display: none;
+}
+
+.ty-page .ty-year-title {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--navy);
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ty-page .ty-year-title svg {
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+    transition: transform 0.15s ease;
+}
+
+.ty-page .ty-year-menu[open] .ty-year-title svg {
+    transform: rotate(180deg);
+}
+
+.ty-page .ty-year-list {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+    min-width: 220px;
+    max-height: 320px;
+    overflow: auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: var(--shadow), 0 8px 24px rgba(16, 24, 40, 0.08);
+    padding: 6px;
+    margin: 0;
+    list-style: none;
+}
+
+.ty-page .ty-year-list a {
+    display: block;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 13.5px;
+    color: var(--navy);
+    text-decoration: none;
+}
+
+.ty-page .ty-year-list a:hover {
+    background: var(--track);
+}
+
+.ty-page .ty-year-list a[aria-current="page"] {
+    font-weight: 600;
+    color: var(--blue);
+}
+
+/* Top bar year chip (Engy deepseek-v4.1-flash draft) */
+.year-chip {
+    position: relative;
+}
+
+.year-chip > summary {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--navy);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.year-chip > summary::-webkit-details-marker {
+    display: none;
+}
+
+.year-chip > summary:hover {
+    background: var(--track);
+}
+
+.year-chip > summary .icon {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+}
+
+.year-chip > summary .icon:last-child {
+    transition: transform 0.15s ease;
+}
+
+.year-chip[open] > summary .icon:last-child {
+    transform: rotate(180deg);
+}
+
+.year-chip-list {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 40;
+    min-width: 180px;
+    max-height: 320px;
+    overflow: auto;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: var(--shadow), 0 8px 24px rgba(16, 24, 40, 0.08);
+}
+
+.year-chip-list a {
+    display: block;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--navy);
+    text-decoration: none;
+}
+
+.year-chip-list a:hover {
+    background: var(--track);
+}
+
+.year-chip-list a[aria-current="page"] {
+    font-weight: 600;
+    color: var(--blue);
+}
+
+/* Shared content type and card layer (Engy deepseek-v4.1-flash draft, reviewed) */
+body {font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01";}
+main {padding: 24px 32px 40px;}
+main > * + * {margin-top: 16px;}
+h1, h2, h3 {color: var(--navy);}
+h1 {margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em;}
+h2 {margin: 0 0 12px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em;}
+h3 {margin: 16px 0 6px; font-size: 14px; font-weight: 600;}
+.lede {color: var(--ink); font-size: 14px;}
+.fine {font-size: 13px;}
+.card {background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);}
+.pad {padding: 20px 24px;}
+.hero {padding: 20px 24px 0;}
+.eyebrow {color: var(--ink); font-size: 13px;}
+.hero-value {margin: 4px 0 0; color: var(--navy); font-size: 32px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;}
+.report-tiles .card strong {color: var(--navy); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums;}
+.stat-strip > div > span {color: var(--ink); font-size: 12px;}
+.stat-strip strong {margin-top: 3px; color: var(--navy); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums;}
+.btn, button[type="submit"] {border-radius: 8px; min-height: 36px; padding: 0 14px; font-size: 13.5px; font-weight: 500;}
+.btn.primary, button[type="submit"]:not(.ghost) {background: var(--blue); border-color: var(--blue); color: #fff;}
+.ghost, button.ghost {background: transparent; color: var(--navy); border-color: var(--line);}
+.pill, .status {padding: 2px 10px; font-size: 12px; font-weight: 500;}
+.callout, .banner, .warn, .note {border-radius: 10px; padding: 12px 16px; font-size: 13px;}
+table {background: var(--card);}
+th, td {padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--navy); font-size: 13.5px;}
+th {color: var(--ink); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; background: transparent;}
+td:nth-child(n+3), th:nth-child(n+3) {font-variant-numeric: tabular-nums;}
+table.cards td::before {color: var(--ink); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none;}
+.tx-row {min-height: 56px; padding: 10px 16px;}
+.two strong {color: var(--navy); font-size: 14px; font-weight: 500;}
+.two small, .muted {color: var(--ink); font-size: 12px;}
+.tag {padding: 2px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue); font-size: 12px;}
+.tag.warn {background: var(--amber-bg); color: var(--amber-fg);}
+.chip, code.chip {padding: 2px 6px; border-radius: 6px; background: var(--chip); color: var(--muted); font-size: 12px;}
+.pager {padding: 12px 16px; color: var(--ink); font-size: 13px;}
+.chips button {border-radius: 999px; min-height: 32px; padding: 4px 12px; font-size: 13px;}
+.chips button[aria-pressed="true"] {background: var(--blue-soft); color: var(--blue); border-color: transparent;}
+@media (max-width: 768px) {
+  main { padding: 16px; }
+  .pad { padding: 16px; }
 }
