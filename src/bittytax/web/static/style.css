@@ -1534,3 +1534,5 @@ body {background: var(--bg);}
 .brand .beta-pill {display: none;}
 .sidebar .brand {gap: 8px; padding-left: 4px; padding-right: 4px; color: var(--navy);}
 .brand-name {font-size: 12.5px; letter-spacing: -0.01em;}
+.ty-page .ty-fig-sub {display: block; margin-top: 8px; font-size: 12px; color: var(--ink);}
+.ty-page .ty-fig-sub strong {color: var(--navy); font-weight: 600; font-variant-numeric: tabular-nums;}

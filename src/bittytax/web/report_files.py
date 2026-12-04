@@ -680,6 +680,48 @@ def _costs(bundle: Mapping[str, Any]) -> Decimal:
     return total
 
 
+_TRANSFER_TYPES = frozenset(
+    {"withdrawal", "deposit", "crypto_withdrawal", "crypto_deposit", "transfer"}
+)
+
+
+def _fees_only(bundle: Mapping[str, Any]) -> Decimal:
+    """Return the total fees for a bundle, excluding disposal costs.
+
+    This mirrors :func:`_costs` but omits the disposal ``cost`` (keeping disposal
+    ``fees``), and additionally counts fees on transfer rows. Trade and sell fees
+    are already captured through disposal fees, so only transfer rows are added
+    from ``rows``.
+    """
+    total = Decimal(0)
+    for row in bundle.get("disposals") or []:
+        total += money(row.get("fees"))
+    for row in _income_lines(bundle):
+        total += money(row.get("expenses") or row.get("fees"))
+    futures = futures_report(list(bundle.get("rows") or []), Decimal(0), False)
+    total += money(futures.get("trading_fees")) + money(futures.get("funding_fees"))
+    for row in bundle.get("rows") or []:
+        row_type = str(row.get("type") or "").casefold()
+        if row_type in _TRANSFER_TYPES:
+            total += money(row.get("fee_value") or row.get("fees"))
+    return total
+
+
+def tile_costs(bundle: Mapping[str, Any]) -> Dict[str, str]:
+    """Return display figures for the tax year page.
+
+    These figures are for display only; they are not used by exports or the done
+    snapshot.
+    """
+    disposal_costs = Decimal(0)
+    for row in bundle.get("disposals") or []:
+        disposal_costs += money(row.get("cost"))
+    return {
+        "fees": pence(_fees_only(bundle)),
+        "disposal_costs": pence(disposal_costs),
+    }
+
+
 def _pool_side(point: str, as_of: str, assets: Sequence[Mapping[str, Any]]) -> List[List[str]]:
     rows = []
     for asset in assets:

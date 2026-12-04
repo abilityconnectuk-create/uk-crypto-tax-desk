@@ -38,7 +38,7 @@ def tax_year_layout(model: Mapping[str, Any], transaction_count: Optional[int]) 
         "transactions": _count(transaction_count),
         "query": query,
         "checklist": checklist_groups((model.get("checklist") or {}).get("items") or []),
-        "figures": figure_cells(figures, query),
+        "figures": figure_cells(figures, query, model.get("tile_costs")),
         "chart": tax_year_chart(_points(model.get("months") or []), start),
         "reports": report_rows(model.get("downloads") or [], query),
     }
@@ -73,18 +73,30 @@ def checklist_groups(items: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]
     return rows
 
 
-def figure_cells(figures: Mapping[str, Any], query: str) -> Dict[str, Dict[str, str]]:
-    """The five figure cells, as pounds. A missing figure is an em dash."""
+def figure_cells(
+    figures: Mapping[str, Any], query: str, tile: Optional[Mapping[str, Any]] = None
+) -> Dict[str, Dict[str, str]]:
+    """The five figure cells and the disposal cost line, as pounds. Missing is an em dash.
+
+    ``tile`` holds the display-only costs: ``fees`` (fees and allowable expenses, no cost
+    basis) and ``disposal_costs`` (the allowable cost of disposals). Without it the costs
+    cell falls back to the snapshot figure.
+    """
+    shown = dict(figures)
+    if tile is not None:
+        shown["costs"] = tile.get("fees")
+        shown["disposal_costs"] = tile.get("disposal_costs")
     links = {
         "capital_gains": f"/reports/complete?{query}",
         "income": f"/income?{query}",
         "costs": f"/reports/files/expenses.csv?{query}",
         "other_gains": f"/futures?{query}",
         "gifts": f"/reports/files/gifts.csv?{query}",
+        "disposal_costs": f"/reports/files/capital-gains.csv?{query}",
     }
     cells = {}
     for key, href in links.items():
-        amount = _amount(figures.get(key))
+        amount = _amount(shown.get(key))
         tone = ""
         if amount is not None and amount < 0:
             tone = "neg"

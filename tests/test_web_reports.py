@@ -17,8 +17,9 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+from bittytax.web import report_files
 from bittytax.web.errors import DeskError
-from bittytax.web.report_files import bundle_figures
+from bittytax.web.report_files import bundle_figures, tile_costs
 from bittytax.web.reports_desk import (
     filing_deadline,
     mark_done,
@@ -132,6 +133,41 @@ def test_tiles_keep_other_gains_apart_and_the_chart_is_monthly() -> None:
     assert filing_deadline(2026) == "31 January 2027"
 
 
+def test_the_costs_tile_is_fees_only_and_cost_basis_has_its_own_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(report_files, "_income_lines", lambda bundle: [{"expenses": "1.50"}])
+    monkeypatch.setattr(
+        report_files,
+        "futures_report",
+        lambda *args, **kwargs: {"trading_fees": "3.00", "funding_fees": "2.00", "rows": []},
+    )
+    bundle = {
+        "start": date(2025, 4, 6),
+        "end": date(2026, 4, 5),
+        "year": 2026,
+        "disposals": [
+            {
+                "date_iso": "2025-06-02",
+                "asset": "SAMPLE",
+                "gain": "20",
+                "cost": "100",
+                "fees": "2.50",
+            }
+        ],
+        "income_rows": [],
+        "rows": [
+            {"type": "Withdrawal", "date": "2025-06-03", "fee_value": "0.75", "wallet": "Sample"},
+            {"type": "Trade", "date": "2025-06-02", "fee_value": "9.00", "wallet": "Sample"},
+        ],
+        "pools": {},
+        "all_rows": [],
+    }
+    tile = tile_costs(bundle)
+    assert tile == {"fees": "9.75", "disposal_costs": "100.00"}
+    assert bundle_figures(bundle)["costs"] == "109.00"
+
+
 def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     httpd: ThreadingHTTPServer = bind_server(tmp_path, 0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -185,6 +221,8 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     assert "View transactions" in page
     assert "Previous reports" in page
     assert "31 Jan 2028" in page
+    assert "Allowable cost of disposals (s104 / matched)" in page
+    assert "Fees and allowable expenses only" in page
     assert "2026-27 tax year" in page
     assert "Your figures" in page
     assert "Checklist" in page

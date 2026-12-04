@@ -120,6 +120,15 @@ def test_reports_link_existing_exports_only() -> None:
     assert len(rows["extra"]) == 5
 
 
+def test_the_costs_cell_uses_the_fees_only_tile() -> None:
+    figures = {"costs": "1799.00", "capital_gains": "20.00"}
+    cells = figure_cells(figures, "tax_year=2026", {"fees": "9.75", "disposal_costs": "1789.25"})
+    assert cells["costs"]["value"] == "\u00a39.75"
+    assert cells["disposal_costs"]["value"] == "\u00a31,789.25"
+    assert cells["disposal_costs"]["href"] == "/reports/files/capital-gains.csv?tax_year=2026"
+    assert figure_cells(figures, "tax_year=2026")["costs"]["value"] == "\u00a31,799.00"
+
+
 def test_missing_values_are_dashes() -> None:
     assert money_label(None) == DASH
     cells = figure_cells({}, "tax_year=2026")

@@ -141,6 +141,7 @@
                 <span>
                     <span class="ty-fig-label">Capital gains {{ ui.icon("info") }}</span>
                     <span class="ty-fig-value {{ fig.capital_gains.tone }}">{{ fig.capital_gains.value }}</span>
+                    <span class="ty-fig-sub">Allowable cost of disposals (s104 / matched) <strong>{{ fig.disposal_costs.value }}</strong></span>
                 </span>
                 <span class="ty-chev">{{ ui.icon("chevron-right") }}</span>
             </a>
@@ -151,7 +152,9 @@
                 </span>
                 <span class="ty-chev">{{ ui.icon("chevron-right") }}</span>
             </a>
-            <a class="ty-fig" href="{{ fig.costs.href }}">
+            <a class="ty-fig"
+               href="{{ fig.costs.href }}"
+               title="{{ view.notes.costs }}">
                 <span>
                     <span class="ty-fig-label">Costs &amp; expenses {{ ui.icon("info") }}</span>
                     <span class="ty-fig-value {{ fig.costs.tone }}">{{ fig.costs.value }}</span>
