@@ -76,16 +76,16 @@ def test_lines_reconcile_to_the_capital_total_with_adjustments(tmp_path: Path) -
     assert any(note.startswith("No date") for note in notes)
     shown = figures(mirror)["capital_gains"]
     check = reconcile(lines, shown, mirror["capital_exact"])
-    assert Decimal(check["unexplained"]) == 0
-    parts = Decimal(check["line_rounding"]) + Decimal(check["total_rounding"])
+    assert Decimal(check["unexplained_exact"]) == 0
+    parts = Decimal(check["line_rounding_exact"]) + Decimal(check["total_rounding_exact"])
     assert Decimal(check["difference"]) == parts
     assert check["shown"] == shown
     wrong = reconcile(lines, shown, str(Decimal(mirror["capital_exact"]) + Decimal("6.39")))
-    assert Decimal(wrong["unexplained"]) == Decimal("-6.39")
+    assert Decimal(wrong["unexplained_exact"]) == Decimal("-6.39")
     without = reconcile(
         [row for row in lines if row["kind"] == "disposal"], shown, mirror["capital_exact"]
     )
-    assert Decimal(without["unexplained"]) != 0
+    assert Decimal(without["unexplained_exact"]) != 0
 
 
 def test_drill_page_lists_adjustments_and_explains_any_gap(tmp_path: Path) -> None:
@@ -101,3 +101,15 @@ def test_drill_page_lists_adjustments_and_explains_any_gap(tmp_path: Path) -> No
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_check_parts_show_tidy_pennies() -> None:
+    rows = [
+        {"gain": "0.00", "exact": "0.004"},
+        {"gain": "0.00", "exact": "0.0041"},
+        {"gain": "1.00", "exact": "1.00000001"},
+    ]
+    check = reconcile(rows, "1.01", "1.00810001")
+    assert check["line_rounding"] == "-0.01" and check["total_rounding"] == "0.00"
+    assert check["unexplained"] == "0.00" and check["unexplained_exact"] == "0E-8"
+    assert reconcile(rows, "1.00", "1.00810001")["total_rounding"] == "0.01"

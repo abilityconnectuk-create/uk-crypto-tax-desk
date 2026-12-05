@@ -28,6 +28,12 @@ def _money(text: object) -> Decimal:
     return value if value is not None else _ZERO
 
 
+def pennies(value: Decimal) -> str:
+    """A pounds amount to the penny for display, with no exponent and no minus zero."""
+    rounded = value.quantize(_CENT)
+    return str(rounded if rounded != 0 else _ZERO.quantize(_CENT))
+
+
 def _fmt(value: Decimal) -> str:
     """Format a Decimal to a string with two decimal places."""
     return str(value.quantize(_CENT))
@@ -109,6 +115,7 @@ def reconcile(rows: Sequence[Mapping[str, str]], shown: str, exact: str = "") ->
     ``shown`` is the total in pence as the report shows it, ``exact`` the exact total.
     Each line keeps its exact pounds in its ``exact`` field. The difference between the pence lines
     and the shown total is the sum of rounding each line, rounding the total, and anything else.
+    The three parts are shown to the penny; the ``*_exact`` keys keep the exact values.
     """
     lines = sum((_money(row.get("gain", "")) for row in rows), _ZERO)
     line_sum = sum((_money(row.get("exact", row.get("gain", ""))) for row in rows), _ZERO)
@@ -119,9 +126,12 @@ def reconcile(rows: Sequence[Mapping[str, str]], shown: str, exact: str = "") ->
         "lines": _fmt(lines),
         "shown": _fmt(total),
         "difference": _fmt(lines - total),
-        "line_rounding": str(lines - line_sum),
-        "total_rounding": str(whole - total),
-        "unexplained": str(line_sum - whole),
+        "line_rounding": pennies(lines - line_sum),
+        "total_rounding": pennies(whole - total),
+        "unexplained": pennies(line_sum - whole),
+        "line_rounding_exact": str(lines - line_sum),
+        "total_rounding_exact": str(whole - total),
+        "unexplained_exact": str(line_sum - whole),
         "count": str(len(rows)),
         "adjustments": str(sum(1 for row in rows if row.get("kind") == "adjustment")),
     }
