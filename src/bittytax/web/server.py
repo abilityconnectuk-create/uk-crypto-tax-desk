@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote, urlparse
 import jinja2
 
 from ..report import ReportLog
-from . import DEFAULT_TAX_YEAR, calc_jobs
+from . import DEFAULT_TAX_YEAR, calc_jobs, losses_http
 from .accountant_pack import build_zip
 from .allocation_desk import claim_codes, link_manually, mark_negligible
 from .auth import (
@@ -42,7 +42,6 @@ from .backup import (
     retention_count,
     save_retention,
 )
-from .box_inputs import save_rtt
 from .config_view import config_snapshot
 from .convert import allowed_types
 from .cost_basis import trace_rows
@@ -64,7 +63,7 @@ from .koinly_check import store_uploads
 from .koinly_mirror import basis_name
 from .koinly_reconcile import save_tolerance
 from .koinly_reports import mirror_data, switch_report, switch_sa108
-from .losses import for_year, save_claim, save_opening, schedule
+from .losses import for_year
 from .matching import apply_auto_matches, decide, match_view, save_settings
 from .nav import HIDEABLE
 from .nav import groups as nav_groups
@@ -1018,51 +1017,10 @@ def _handler_for(  # pylint: disable=too-many-statements
             self._redirect("/audit")
 
         def _losses(self, query: Mapping[str, List[str]]) -> None:
-            from .box_inputs import load_rtt  # pylint: disable=import-outside-toplevel
-            from .losses import load_opening  # pylint: disable=import-outside-toplevel
-
-            self._page(
-                "losses.html",
-                "Losses",
-                section="losses",
-                view={
-                    "rows": schedule(desk),
-                    "opening": load_opening(desk.root),
-                    "rtt": load_rtt(desk.root),
-                },
-                error=_field(query, "error"),
-            )
+            losses_http.show(self, desk, query)
 
         def _losses_save(self) -> None:
-            form = self._req.form
-            who = self._actor()
-            try:
-                if form.get("rtt"):
-                    save_rtt(
-                        desk.root,
-                        form.get("rtt_year", ""),
-                        form.get("rtt_filed", ""),
-                        form.get("rtt_result", ""),
-                        form.get("rtt_tax_paid", ""),
-                    )
-                    record(desk.root, who, "Saved a Real Time Transaction entry.", "override")
-                elif form.get("claim_year"):
-                    save_claim(desk.root, form.get("claim_year", ""), form.get("claim_status", ""))
-                    record(desk.root, who, "Saved a loss claim status.", "override")
-                else:
-                    save_opening(desk.root, form.get("year", ""), form.get("amount", ""))
-                    record(desk.root, who, "Saved opening losses.", "override")
-            except DeskError as exc:
-                self._redirect("/losses?error=" + quote(str(exc)))
-                return
-            append_event(
-                desk.root,
-                "losses",
-                who,
-                "Loss figures were saved.",
-                {"year": form.get("claim_year") or form.get("year", "")},
-            )
-            self._redirect("/losses")
+            losses_http.save(self, desk)
 
         def _defi(self, query: Mapping[str, List[str]]) -> None:
             year = _year(_field(query, "tax_year"))
