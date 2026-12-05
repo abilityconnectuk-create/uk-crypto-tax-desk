@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .boe_daily import DailyRates, load_rates
+from .box_inputs import filled_boxes
 from .koinly_mirror import (
     BUYBACK_TEXT,
     COST_TAGS,
@@ -105,7 +106,15 @@ def mirror_data(root: Path, year: int) -> Optional[Dict[str, Any]]:
         "method": method_text(label, rate),
         "notes": notes(label, adjustments, totals.report(), tiles, rate),
         "estimate": _estimate(year, pack["gains"], adjustments, tiles_gbp, fresh()),
+        "filled": filled_boxes(root, year, *_gains_losses(pack["gains"], adjustments, fresh())),
     }
+
+
+def _gains_losses(
+    gains: Sequence[Mapping[str, str]], adjustments: Sequence[Mapping[str, Any]], rates: DailyRates
+) -> Tuple[str, str]:
+    boxes = sa108_boxes(gains, adjustments, rates)
+    return boxes.get("13.4", ""), boxes.get("13.5", "")
 
 
 def _estimate(
@@ -182,6 +191,9 @@ def apply_boxes(view: Optional[Dict[str, Any]], mirror: Mapping[str, Any]) -> No
         if number in mirror["boxes"]:
             box["value"] = mirror["boxes"][number]
             box["note"] = LABEL
+        elif number in (mirror.get("filled") or {}):
+            box["value"] = str(mirror["filled"][number].get("value") or "")
+            box["note"] = str(mirror["filled"][number].get("note") or "")
         elif number in NOT_FILLED:
             box["value"] = ""
             box["note"] = NOT_FILLED[number]
@@ -429,8 +441,15 @@ def hmrc_lines(mirror: Mapping[str, Any], banner: Sequence[str]) -> List[str]:
     )
     for box, label, amount in sa108_totals(mirror):
         lines.append(f"SA108 box {box} {label}: {amount}")
+    filled = mirror.get("filled") or {}
     for box in ("13.7", "13.8", "45", "47", "53"):
-        lines.append(f"SA108 box {box}: {NOT_FILLED[box]}")
+        item = filled.get(box)
+        if item is None:
+            lines.append(f"SA108 box {box}: {NOT_FILLED[box]}")
+        elif item.get("value"):
+            lines.append(f"SA108 box {box}: {item['value']} ({item.get('note', '')})")
+        else:
+            lines.append(f"SA108 box {box}: {item.get('note', '')}")
     lines.append(f"SA108 box 54: {mirror['method']}")
     lines.append(f"TR3 box 17 income: {income_total(mirror)}")
     lines.append(f"TR3 box 18 expenses: {BOX_18}")

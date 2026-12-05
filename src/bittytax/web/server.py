@@ -42,6 +42,7 @@ from .backup import (
     retention_count,
     save_retention,
 )
+from .box_inputs import save_rtt
 from .config_view import config_snapshot
 from .convert import allowed_types
 from .cost_basis import trace_rows
@@ -682,6 +683,7 @@ def _handler_for(  # pylint: disable=too-many-statements
                     for_year(desk, year),
                     rows=desk.all_rows(),
                     claim_codes=claim_codes(desk.root),
+                    root=desk.root,
                 )
                 if report
                 else None
@@ -980,13 +982,18 @@ def _handler_for(  # pylint: disable=too-many-statements
             self._redirect("/audit")
 
         def _losses(self, query: Mapping[str, List[str]]) -> None:
+            from .box_inputs import load_rtt  # pylint: disable=import-outside-toplevel
             from .losses import load_opening  # pylint: disable=import-outside-toplevel
 
             self._page(
                 "losses.html",
                 "Losses",
                 section="losses",
-                view={"rows": schedule(desk), "opening": load_opening(desk.root)},
+                view={
+                    "rows": schedule(desk),
+                    "opening": load_opening(desk.root),
+                    "rtt": load_rtt(desk.root),
+                },
                 error=_field(query, "error"),
             )
 
@@ -994,7 +1001,16 @@ def _handler_for(  # pylint: disable=too-many-statements
             form = self._req.form
             who = self._actor()
             try:
-                if form.get("claim_year"):
+                if form.get("rtt"):
+                    save_rtt(
+                        desk.root,
+                        form.get("rtt_year", ""),
+                        form.get("rtt_filed", ""),
+                        form.get("rtt_result", ""),
+                        form.get("rtt_tax_paid", ""),
+                    )
+                    record(desk.root, who, "Saved a Real Time Transaction entry.", "override")
+                elif form.get("claim_year"):
                     save_claim(desk.root, form.get("claim_year", ""), form.get("claim_status", ""))
                     record(desk.root, who, "Saved a loss claim status.", "override")
                 else:

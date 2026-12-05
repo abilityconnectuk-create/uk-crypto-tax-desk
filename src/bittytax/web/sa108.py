@@ -5,8 +5,11 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+from .box_inputs import apply_filled, filled_boxes
+from .koinly_mirror import enabled as mirror_enabled
 from .rules import load_rules, load_sa108
 
 _BANNER = "AWAITING TAX REVIEW"
@@ -18,8 +21,13 @@ def sa108_view(
     losses: Optional[Mapping[str, str]] = None,
     rows: Optional[Sequence[Mapping[str, Any]]] = None,
     claim_codes: Optional[Sequence[str]] = None,
+    root: Optional[Path] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Boxes for one report. ``None`` when that year has no mapping file."""
+    """Boxes for one report. ``None`` when that year has no mapping file.
+
+    With ``root``, a desk-engine year (not a Koinly-matching one) takes boxes 13.7, 13.8, 45
+    and 47 from what Mark entered and decided, and shows the reason when they are blank.
+    """
     spec = load_sa108(ending_year)
     if spec is None:
         return None
@@ -30,6 +38,11 @@ def sa108_view(
     _fill_disposal_boxes(boxes, list(report.get("disposals") or []))
     _fill_claim_code(boxes, claim_codes or [])
     _fill_estimates(boxes, rows or [])
+    if root is not None and not mirror_enabled(ending_year):
+        values = {box["box"]: box["value"] for box in boxes}
+        apply_filled(
+            boxes, filled_boxes(root, ending_year, values.get("13.4", ""), values.get("13.5", ""))
+        )
     allowance = spec.get("annual_exempt_amount") or {}
     trigger = _trigger(spec.get("reporting_trigger") or {}, summary)
     return {

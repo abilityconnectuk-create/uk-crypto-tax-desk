@@ -23,6 +23,37 @@
             <button type="submit" class="btn primary">Save</button>
         </form>
     </section>
+    <section class="card pad">
+        <h2>Real Time Transaction return (SA108 boxes 13.7 and 13.8)</h2>
+        <p>Enter only what you filed. The desk does not decide whether a return was filed.</p>
+        <form method="post" action="/losses" class="filters">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="rtt" value="1">
+            <label>
+                Tax year ending
+                <input name="rtt_year" inputmode="numeric">
+            </label>
+            <label>
+                Return filed
+                <select name="rtt_filed">
+                    <option value="no">No</option>
+                    <option value="yes">Yes</option>
+                </select>
+            </label>
+            <label>
+                Result (gain or loss)
+                <input name="rtt_result" inputmode="decimal">
+            </label>
+            <label>
+                Tax already paid
+                <input name="rtt_tax_paid" inputmode="decimal">
+            </label>
+            <button type="submit" class="btn primary">Save</button>
+        </form>
+        {% for year, entry in view.rtt.items() %}
+            <p>{{ year }}: filed {{ entry.filed }}{% if entry.filed == "yes" %}, result {{ entry.result }}, tax paid {{ entry.tax_paid }}{% endif %}</p>
+        {% endfor %}
+    </section>
     {% for row in view.rows %}
         <section class="card pad">
             <h2>{{ row.year }}</h2>

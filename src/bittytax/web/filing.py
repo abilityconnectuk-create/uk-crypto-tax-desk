@@ -573,7 +573,9 @@ def _koinly_inputs(
     if report is not None:
         loss_row = next((row for row in loss_rows if row.get("year") == str(year)), {})
         chosen = _year_rows(rows, report)
-        view = sa108_view(report, year, loss_row, rows=chosen, claim_codes=claim_codes(desk.root))
+        view = sa108_view(
+            report, year, loss_row, rows=chosen, claim_codes=claim_codes(desk.root), root=desk.root
+        )
         if view is not None:
             boxes = list(view.get("boxes") or [])
         income = build_schedule(report, chosen, year)
