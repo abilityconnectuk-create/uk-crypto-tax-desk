@@ -163,6 +163,7 @@ def _fpdf(lines: Sequence[str]) -> bytes:
     document.add_page()
     document.set_font("Helvetica", size=10)
     for line in lines:
+        document.set_x(document.l_margin)  # fpdf2 leaves x at the right margin
         document.multi_cell(0, 5, _latin(line))
     output = document.output()
     if isinstance(output, str):
