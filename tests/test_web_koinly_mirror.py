@@ -131,3 +131,43 @@ def test_missing_pack(tmp_path: Path) -> None:
     view = km.mirror_view(tmp_path, 2025, "2025-26", {}, None)
     assert view["ready"] is False
     assert "transaction_history.csv" in view["why"]
+
+
+def _rows_adjustment(tmp_path: Path, rows: List[Dict[str, Any]], usd: str) -> None:
+    folder = _pack(tmp_path)
+    item = {"label": "Import", "usd": usd, "tiles": ["costs"], "source": "Koinly", "rows": rows}
+    (folder / km.ADJUSTMENTS).write_text(json.dumps([item]), encoding="utf-8")
+    (tmp_path / "rates.csv").write_text(
+        "date,rate\n2025-06-02,0.5\n2025-06-30,0.25\n", encoding="utf-8"
+    )
+    (tmp_path / "desk-settings.json").write_text(
+        json.dumps({"usd_gbp_rates_csv": "rates.csv"}), encoding="utf-8"
+    )
+
+
+def test_adjustment_rows_use_their_own_dates(tmp_path: Path) -> None:
+    rows: List[Dict[str, Any]] = [
+        {"date": "2025-06-02", "usd": "10"},
+        {"date": "2025-06-30", "usd": "20", "approximate": True},
+    ]
+    _rows_adjustment(tmp_path, rows, "30")
+    values = km.mirror_values(tmp_path, 2025, "2025-26")
+    assert values is not None
+    assert values["tiles"]["costs"] == Decimal("1035")
+    # The made-up history rows have no date; only the adjustment rows reach the pounds.
+    assert values["gbp"]["costs"] == Decimal("10") * Decimal("0.5") + Decimal("20") * Decimal(
+        "0.25"
+    )
+    report = values["rates_report"]
+    assert report["dated_rows"] == 1
+    assert report["approximate"] == ["Import (2025-06-30)"]
+    assert report["undated"] == []
+    view = km.mirror_view(tmp_path, 2025, "2025-26", {}, None)
+    assert "so their pounds are approximate: Import (2025-06-30)" in view["rates"]["gaps"]
+    assert view["why"] == ""
+
+
+def test_adjustment_rows_that_do_not_add_up_are_reported(tmp_path: Path) -> None:
+    _rows_adjustment(tmp_path, [{"date": "2025-06-02", "usd": "10"}], "30")
+    view = km.mirror_view(tmp_path, 2025, "2025-26", {}, None)
+    assert "rows do not add up to the amount for Import (rows US$10.00)" in view["why"]

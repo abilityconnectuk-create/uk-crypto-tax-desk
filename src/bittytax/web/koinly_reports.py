@@ -21,6 +21,7 @@ from .koinly_mirror import (
     GIFT_TAGS,
     INCOME_TAGS,
     adjustment_amount,
+    approximate_text,
     dec,
     enabled,
     load_pack,
@@ -236,6 +237,8 @@ def notes(
         lines.append(
             "No date, so the one-rate figure is used for: " + "; ".join(report["undated"]) + "."
         )
+    if report.get("approximate"):
+        lines.append(approximate_text(report))
     if adjustments:
         lines.append(
             "Includes changes made in Koinly after the export, from adjustments.json: "

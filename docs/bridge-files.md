@@ -136,7 +136,18 @@ convert at: `date` (one day) or `rows` (a list of `{"date": ..., "usd": ...}` pa
 [{"label": "Fee re-tagged in Koinly", "usd": "-12.50", "tiles": ["costs"], "source": "Koinly 2025-06", "date": "2025-06-14"}]
 ```
 
-An item with no date cannot be converted at a daily rate. It falls back to the one-rate figure for
+Each row in `rows` uses its own date. A row that only has a period-end date (for example one
+aggregated line for a period) keeps that date and adds `"approximate": true`; its pounds are
+listed as approximate on the bridge page, the tile banner and the notes. A row with no date is
+left out of the pounds and reported, never guessed. If the rows do not add up to `usd` (to the
+cent), the bridge page says so.
+
+```json
+{"label": "Fees imported", "usd": "-30", "tiles": ["other_gains"], "source": "Koinly import",
+ "rows": [{"date": "2025-10-09", "usd": "-10"}, {"date": "2026-03-15", "usd": "-20", "approximate": true}]}
+```
+
+An item with no date at all cannot be converted at a daily rate. It falls back to the one-rate figure for
 the year and is flagged as undated on the tile banner, the bridge page and the notes.
 
 The rulings list is shown as "Improvements on Koinly, for Mark to decide". Those items are

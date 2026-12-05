@@ -152,6 +152,11 @@ def apply_koinly_matching(layout: MutableMapping[str, Any], matching: Mapping[st
         gaps += f" {report['missing_rows']} row(s) had no rate and are left out."
     if report.get("undated"):
         gaps += " Some Koinly changes after the export have no date and use the one-rate figure."
+    if report.get("approximate"):
+        gaps += (
+            f" {len(report['approximate'])} row(s) of the Koinly changes after the export carry"
+            " a period-end date, so their pounds are approximate."
+        )
     layout["matching"] = {
         "title": f"Koinly-matching figures for {matching['label']}",
         "text": (

@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from .desk_settings import load_settings, rates_file_path, read_rates_file
 from .errors import DeskError
@@ -39,6 +39,8 @@ class DailyRates:
         self.indicative = indicative
         self.missing: List[Tuple[str, Decimal]] = []
         self.undated: List[Tuple[str, Decimal]] = []
+        self.dated_rows = 0
+        self.approximate: List[Tuple[str, str]] = []
 
     def rate_on(self, day: str) -> Optional[Decimal]:
         """The rate on the day, or on the nearest earlier business day within seven days back."""
@@ -63,6 +65,21 @@ class DailyRates:
             return Decimal(0)
         return usd * rate
 
+    def convert_row(self, label: str, row: Mapping[str, Any]) -> Decimal:
+        """Pounds for one dated row of an adjustment, counted as exact or approximate.
+
+        A row marked ``approximate`` carries a period-end date rather than its own date; it is
+        converted at that date's rate and listed so the output can say so. A row with no date
+        is left out and recorded as missing, never guessed.
+        """
+        usd = _amount(row.get("usd"))
+        day = str(row.get("date") or "")
+        if row.get("approximate"):
+            self.approximate.append((label, day[:10]))
+        else:
+            self.dated_rows += 1
+        return self.convert(usd, day)
+
     def convert_undated(self, label: str, usd: Decimal) -> Decimal:
         """Pounds for an amount with no date, at the indicative rate, and recorded."""
         self.undated.append((label, usd))
@@ -75,6 +92,8 @@ class DailyRates:
             "missing_rows": len(self.missing),
             "missing_usd": sum((usd for _day, usd in self.missing), Decimal(0)),
             "undated": [label for label, _usd in self.undated],
+            "dated_rows": self.dated_rows,
+            "approximate": [f"{label} ({day})" for label, day in self.approximate],
         }
 
 
@@ -91,3 +110,10 @@ def load_rates(root: Path) -> Tuple[Dict[str, Decimal], str]:
         if rates:
             return rates, str(path)
     return {}, ""
+
+
+def _amount(value: Any) -> Decimal:
+    try:
+        return Decimal(str(value).replace(",", "").strip() or "0")
+    except ArithmeticError:
+        return Decimal(0)

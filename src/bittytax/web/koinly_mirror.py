@@ -117,18 +117,17 @@ def mirror_tiles(
 def adjustment_amount(item: Mapping[str, Any], rates: Optional[DailyRates] = None) -> Decimal:
     """One adjustment, in US dollars or (with ``rates``) pounds.
 
-    An adjustment may list its own dated amounts in ``rows`` (each ``date`` and ``usd``), or
-    carry one ``date``. With neither, it has no date and takes the indicative rate; that is
-    recorded so the output can say so.
+    An adjustment may list its own dated amounts in ``rows`` (each ``date`` and ``usd``, and
+    ``approximate`` when the date is a period end rather than the row's own date), or carry one
+    ``date``. With neither, it has no date and takes the indicative rate; that is recorded so
+    the output can say so.
     """
     if rates is None:
         return _dec(item.get("usd"))
     dated = [row for row in item.get("rows") or () if isinstance(row, dict)]
     if dated:
-        return sum(
-            (rates.convert(_dec(row.get("usd")), str(row.get("date") or "")) for row in dated),
-            Decimal(0),
-        )
+        label = str(item.get("label") or "")
+        return sum((rates.convert_row(label, row) for row in dated), Decimal(0))
     if item.get("date"):
         return rates.convert(_dec(item.get("usd")), str(item.get("date")))
     return rates.convert_undated(str(item.get("label") or ""), _dec(item.get("usd")))
@@ -142,8 +141,23 @@ def load_adjustments(folder: Path) -> Tuple[List[Dict[str, Any]], str]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return [], f"{ADJUSTMENTS} could not be read."
-    items = data if isinstance(data, list) else []
-    return [item for item in items if isinstance(item, dict)], ""
+    items = [item for item in (data if isinstance(data, list) else []) if isinstance(item, dict)]
+    return items, rows_problem(items)
+
+
+def rows_problem(items: Sequence[Mapping[str, Any]]) -> str:
+    """Says which adjustments have ``rows`` that do not add up to their ``usd``."""
+    wrong = []
+    for item in items:
+        rows = [row for row in item.get("rows") or () if isinstance(row, dict)]
+        if not rows:
+            continue
+        total = sum((_dec(row.get("usd")) for row in rows), Decimal(0))
+        if abs(total - _dec(item.get("usd"))) > Decimal("0.01"):
+            wrong.append(f"{item.get('label') or ''} (rows US${total:,.2f})")
+    if not wrong:
+        return ""
+    return f"{ADJUSTMENTS}: rows do not add up to the amount for " + "; ".join(wrong) + "."
 
 
 def load_pack(root: Path, label: str) -> Optional[Dict[str, Any]]:
@@ -278,7 +292,18 @@ def _rates_view(values: Mapping[str, Any]) -> Dict[str, Any]:
         gaps.append(
             "No date, so the indicative rate is used: " + "; ".join(report["undated"]) + "."
         )
+    if report.get("approximate"):
+        gaps.append(approximate_text(report))
     return {"source": values["rates_source"], "text": SOURCE, "gaps": " ".join(gaps)}
+
+
+def approximate_text(report: Mapping[str, Any]) -> str:
+    """Names the adjustment rows converted at a period-end date, so approximate."""
+    found = list(report.get("approximate") or ())
+    return (
+        f"{len(found)} adjustment row(s) carry a period-end date, not their own, so their pounds"
+        " are approximate: " + "; ".join(found) + "."
+    )
 
 
 def _cells(line: str) -> List[str]:

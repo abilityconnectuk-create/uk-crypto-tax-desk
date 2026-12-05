@@ -83,3 +83,20 @@ def test_load_rates_missing_setting_falls_back(tmp_path: Path) -> None:
     rates, source = load_rates(tmp_path)
     assert rates
     assert source.endswith(RATES_FILE)
+
+
+def test_convert_row_counts_exact_and_approximate_rows() -> None:
+    rates = DailyRates(dict(RATES))
+    exact = rates.convert_row("Retag", {"date": "2024-05-04 23:00:05 UTC", "usd": "-10"})
+    approx = rates.convert_row("Retag", {"date": "2024-05-06", "usd": "20", "approximate": True})
+    assert exact == Decimal("-5.0")
+    assert approx == Decimal("8.0")
+    report = rates.report()
+    assert report["dated_rows"] == 1
+    assert report["approximate"] == ["Retag (2024-05-06)"]
+
+
+def test_convert_row_without_date_is_missing_not_guessed() -> None:
+    rates = DailyRates(dict(RATES), Decimal("0.9"))
+    assert rates.convert_row("Retag", {"usd": "10"}) == Decimal(0)
+    assert rates.report()["missing_rows"] == 1
