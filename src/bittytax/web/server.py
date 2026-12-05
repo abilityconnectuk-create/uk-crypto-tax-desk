@@ -54,19 +54,19 @@ from .events import append_event
 from .exchange_csv import accept_row, held_upload
 from .exchange_csv import review_items as exchange_review
 from .exchange_csv import show_comparison, staged_location
+from .extras_http import chrome as extras_chrome
+from .extras_http import dispatch as extras_dispatch
 from .filing import save_threshold
 from .futures import save_toggle
 from .glossary import GLOSSARY
 from .identity import LOOPBACK, actor_for, trusted_tailscale_user
 from .import_inspect import find_problem, load_problems
 from .koinly_check import store_uploads
-from .koinly_mirror import basis_name
 from .koinly_reconcile import save_tolerance
 from .koinly_reports import mirror_data, switch_report, switch_sa108
 from .losses import for_year
 from .matching import apply_auto_matches, decide, match_view, save_settings
 from .nav import HIDEABLE
-from .nav import groups as nav_groups
 from .pack import pack_context, pack_lines, render_pdf
 from .planning import hypothetical, plan_view
 from .portfolio_http import dispatch as portfolio_dispatch
@@ -411,6 +411,8 @@ def _handler_for(  # pylint: disable=too-many-statements
             elif path == "/reports" or path.startswith("/reports/"):
                 reports_dispatch(self, desk, method, path)
             elif portfolio_dispatch(self, desk, method, path):
+                return True
+            elif extras_dispatch(self, desk, method, path):
                 return True
             elif problem and method == "GET":
                 self._import_problem(problem.group(1))
@@ -1172,13 +1174,9 @@ def _handler_for(  # pylint: disable=too-many-statements
             context.setdefault("glossary", GLOSSARY)
             context.setdefault("years", supported_years())
             context.setdefault("hideable_pages", HIDEABLE)
-            context["nav_groups"] = nav_groups(
-                load_settings(desk.root).get("hidden_pages") or [],
-                str(context.get("section") or ""),
-            )
             if "tax_year" not in context:
                 context["tax_year"] = tax_year_containing(date.today())
-            context["basis_badge"] = _basis_badge(desk.root, context.get("tax_year"))
+            extras_chrome(desk, context, load_settings(desk.root).get("hidden_pages") or [])
             context["initials"] = initials(context["actor"] if context.get("signed_in") else "")
             context["year_action"] = _year_action(urlparse(self.path).path)
             context["year_keep"] = _year_keep(parse_qs(urlparse(self.path).query))
@@ -1302,13 +1300,6 @@ def _year(value: str) -> int:
     if year not in allowed:
         raise DeskError("That tax year is not one the calculator supports.")
     return year
-
-
-def _basis_badge(root: Path, year: Any) -> str:
-    try:
-        return basis_name(root, int(year))
-    except (TypeError, ValueError):
-        return ""
 
 
 def _page_number(value: str) -> int:

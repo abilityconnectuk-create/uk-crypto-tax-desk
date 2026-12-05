@@ -110,6 +110,13 @@
                               title="Which figures this tax year uses">{{ basis_badge }}</span>
                     {% endif %}
                     <span class="spacer"></span>
+                    <form class="top-search" method="get" action="/transactions" role="search">
+                        <input type="hidden" name="tax_year" value="{{ tax_year }}">
+                        <input type="search"
+                               name="query"
+                               aria-label="Search transactions"
+                               placeholder="Search transactions">
+                    </form>
                     <a class="top-btn" href="/about">{{ ui.icon("chat") }}Feedback</a>
                     <button type="button"
                             class="top-btn"
@@ -133,6 +140,12 @@
                 </header>
                 <button type="button" class="backdrop" aria-label="Close menu"></button>
                 <main id="content">
+                    {% if reminder_banner %}
+                        <p class="banner reminder-banner">
+                            Reminder: {{ reminder_banner.what }} due {{ reminder_banner.label }}
+                            ({{ reminder_banner.days }} days). <a href="/reminders">All reminders</a>
+                        </p>
+                    {% endif %}
                     {% block body %}{% endblock %}
                 </main>
                 <footer>

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Decisions log</h1>
+            <p class="lede">
+                Every rule entry that records who decided it, from each tax year's rules file. Read only.
+            </p>
+        </div>
+    </div>
+    {% if rows %}
+        <table>
+            <thead>
+                <tr>
+                    <th>Tax year</th>
+                    <th>Rule</th>
+                    <th>Decided by</th>
+                    <th>When</th>
+                    <th>Confirmed</th>
+                    <th>Words</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr>
+                        <td>{{ row.year }}</td>
+                        <td>{{ row.rule }}</td>
+                        <td>{{ row.decided_by }}</td>
+                        <td>{{ row.decided }}</td>
+                        <td>{{ row.confirmed }}</td>
+                        <td>{{ row.words }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>No rule entry records a decision yet.</p>
+    {% endif %}
+{% endblock %}

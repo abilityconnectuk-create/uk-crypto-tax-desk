@@ -1621,3 +1621,8 @@ html.text-large body { zoom: 1.125; }
   .basis-badge { font-size: 0.68rem; }
   .user-chip { display: none; }
 }
+
+.top-search input { width: 14rem; max-width: 40vw; }
+.year-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; }
+.reminder-soon td { font-weight: 600; }
+@media (max-width: 768px) { .top-search { display: none; } }

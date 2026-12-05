@@ -13,7 +13,9 @@ GROUPS: Tuple[Tuple[str, Tuple[Link, ...]], ...] = (
     (
         "Tax year",
         (
+            ("/years", "years", "Years at a glance", "report"),
             ("/ready", "ready", "Ready to file", "check"),
+            ("/reminders", "reminders", "Reminders", "calendar"),
             ("/plan", "plan", "Planning", "plan"),
             ("/losses", "losses", "Losses", "report"),
             ("/income", "income", "Income", "report"),
@@ -40,6 +42,8 @@ GROUPS: Tuple[Tuple[str, Tuple[Link, ...]], ...] = (
         (
             ("/health", "health", "Data health", "health"),
             ("/koinly", "koinly", "Koinly check", "check"),
+            ("/changes", "changes", "What changed", "list"),
+            ("/drill", "drill", "Drill-down", "report"),
             ("/review", "review", "Review", "list"),
             ("/queues", "queues", "Queues", "list"),
             ("/missing-cost", "missing-cost", "Missing cost", "health"),
@@ -51,6 +55,7 @@ GROUPS: Tuple[Tuple[str, Tuple[Link, ...]], ...] = (
         "Desk admin",
         (
             ("/rules", "rules", "Rules", "settings"),
+            ("/decisions", "decisions", "Decisions log", "check"),
             ("/audit", "audit", "Audit and backup", "list"),
             ("/update", "update", "Update", "settings"),
             ("/about", "about", "About", "check"),

@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Drill-down</h1>
+            <p class="lede">From the capital gains total to each disposal. Figures: {{ view.basis }}.</p>
+        </div>
+    </div>
+    <section class="card pad">
+        <h2>Check</h2>
+        <p>
+            Disposals add up to £{{ view.check.sum }}; the capital gains total is £{{ view.check.expected }}.
+            {% if view.check.difference in ("0.00", "-0.00") %}
+                They agree.
+            {% elif view.check.difference %}
+                Difference £{{ view.check.difference }}.
+            {% endif %}
+        </p>
+    </section>
+    <section class="card pad">
+        <h2>By matching rule</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Rule</th>
+                    <th>Disposals</th>
+                    <th>Gain</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in view.rules %}
+                    <tr>
+                        <td>{{ row.rule }}</td>
+                        <td>{{ row.count }}</td>
+                        <td>£{{ row.gain }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    <section class="card pad">
+        <h2>By asset</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Asset</th>
+                    <th>Disposals</th>
+                    <th>Gain</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in view.assets %}
+                    <tr>
+                        <td>
+                            <a href="/drill?tax_year={{ tax_year }}&amp;asset={{ row.asset|urlencode }}">{{ row.asset }}</a>
+                        </td>
+                        <td>{{ row.count }}</td>
+                        <td>£{{ row.gain }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% if view.asset %}
+        <section class="card pad">
+            <h2>{{ view.asset }} disposals</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Quantity</th>
+                        <th>Proceeds</th>
+                        <th>Cost</th>
+                        <th>Gain</th>
+                        <th>Rule</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.asset_rows %}
+                        <tr>
+                            <td>{{ row.date }}</td>
+                            <td>{{ row.quantity }}</td>
+                            <td>£{{ row.proceeds }}</td>
+                            <td>£{{ row.cost }}</td>
+                            <td>£{{ row.gain }}</td>
+                            <td>{{ row.rule }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% endif %}
+{% endblock %}
