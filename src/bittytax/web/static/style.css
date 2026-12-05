@@ -1575,3 +1575,26 @@ body {background: var(--bg);}
   text-transform: uppercase;
   color: var(--muted, #6b7280);
 }
+
+/* Which figures the chosen tax year uses */
+.basis-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.basis-badge.is-koinly {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.basis-badge.is-engine {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+/* Larger text, chosen with the A+ button in the top bar */
+html.text-large body { zoom: 1.125; }
+.text-btn { font-weight: 700; }

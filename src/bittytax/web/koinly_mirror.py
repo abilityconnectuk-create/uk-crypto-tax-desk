@@ -203,6 +203,16 @@ def rows_problem(items: Sequence[Mapping[str, Any]]) -> str:
     return f"{ADJUSTMENTS}: rows do not add up to the amount for " + "; ".join(wrong) + "."
 
 
+def basis_name(root: Path, year: int) -> str:
+    """ "Koinly-matching" when this year's figures come from a Koinly pack, else "Desk engine"."""
+    if not enabled(year):
+        return "Desk engine"
+    label = f"{year - 1}-{str(year)[-2:]}"
+    files = find_files(Path(root) / MIRROR_DIR / label)
+    found = files["history"] is not None and files["gains"] is not None
+    return "Koinly-matching" if found else "Desk engine"
+
+
 def load_pack(root: Path, label: str) -> Optional[Dict[str, Any]]:
     """The Koinly rows in ``koinly-mirror/<label>``, or None when the pack is missing.
 

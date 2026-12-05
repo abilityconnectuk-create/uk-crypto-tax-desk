@@ -61,6 +61,7 @@ from .glossary import GLOSSARY
 from .identity import LOOPBACK, actor_for, trusted_tailscale_user
 from .import_inspect import find_problem, load_problems
 from .koinly_check import store_uploads
+from .koinly_mirror import basis_name
 from .koinly_reconcile import save_tolerance
 from .koinly_reports import mirror_data, switch_report, switch_sa108
 from .losses import for_year, save_claim, save_opening, schedule
@@ -1186,6 +1187,7 @@ def _handler_for(  # pylint: disable=too-many-statements
             )
             if "tax_year" not in context:
                 context["tax_year"] = tax_year_containing(date.today())
+            context["basis_badge"] = _basis_badge(desk.root, context.get("tax_year"))
             context["initials"] = initials(context["actor"] if context.get("signed_in") else "")
             context["year_action"] = _year_action(urlparse(self.path).path)
             context["year_keep"] = _year_keep(parse_qs(urlparse(self.path).query))
@@ -1309,6 +1311,13 @@ def _year(value: str) -> int:
     if year not in allowed:
         raise DeskError("That tax year is not one the calculator supports.")
     return year
+
+
+def _basis_badge(root: Path, year: Any) -> str:
+    try:
+        return basis_name(root, int(year))
+    except (TypeError, ValueError):
+        return ""
 
 
 def _page_number(value: str) -> int:

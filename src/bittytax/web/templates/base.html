@@ -59,7 +59,8 @@
                         {% for group in nav_groups %}
                             <p class="nav-group">{{ group.title }}</p>
                             {% for link in group.links %}
-                                <a href="{{ link.href }}" {% if link.current %}aria-current="page"{% endif %}>
+                                <a href="{{ link.href }}"
+                                   {% if link.current %}aria-current="page"{% endif %}>
                                     {{ ui.icon(link.icon) }}
                                     <span class="nav-label">{{ link.label }}</span>
                                     {% if link.section == "health" and health_count %}<span class="badge">{{ health_count }}</span>{% endif %}
@@ -104,12 +105,20 @@
                             </ul>
                         </details>
                     {% endblock %}
+                    {% if basis_badge %}
+                        <span class="basis-badge {% if basis_badge == 'Koinly-matching' %}is-koinly{% else %}is-engine{% endif %}"
+                              title="Which figures this tax year uses">{{ basis_badge }}</span>
+                    {% endif %}
                     <span class="spacer"></span>
                     <a class="top-btn" href="/about">{{ ui.icon("chat") }}Feedback</a>
                     <button type="button"
                             class="top-btn"
                             disabled
                             title="Not available on this desk">{{ ui.icon("spark") }}Ask</button>
+                    <button type="button"
+                            class="icon-btn text-btn"
+                            aria-label="Larger text"
+                            aria-pressed="false">A+</button>
                     <button type="button"
                             class="icon-btn theme-btn"
                             aria-label="Dark mode"
