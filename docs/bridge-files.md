@@ -147,3 +147,27 @@ figure beneath. With no rate the tiles show dollars. Without a pack the tiles sh
 engine as before, as they do for 2026-27 and every other period. Only the five tiles change:
 the chart, report downloads, "Mark as done" snapshots and exports still use the desk engine, and
 the tiles link to the bridge page.
+
+### Downloads and the accountant pack for mirror years
+
+For a whole 2024-25 or 2025-26 tax year with the mirror pack and a rate loaded, these outputs
+use the Koinly-matching figures and say "Koinly-matching (from Koinly exports), not the desk
+engine": the capital gains, income, other gains, gifts and expenses reports (CSV and XLSX), the
+HMRC summary PDF, the complete report (page, PDF and CSV), and in the accountant pack
+`report.html`, `report.pdf`, `disposals.csv`, `income.csv`, `sa108.csv`, `cover.txt`,
+`awaiting-tax-review.txt` and those reports under `reports/`.
+
+- SA108 boxes 13.1 to 13.5 come from the Koinly capital gains rows. A disposal is one sale
+  time, asset and wallet, and its rows are netted before box 13.4 or 13.5. A capital-gains
+  adjustment adds to box 13.4 if positive or 13.5 if negative; it does not change the count,
+  proceeds or costs. Box 54 records the one-rate conversion.
+- Left blank, with the reason shown: boxes 13.7 and 13.8 (no Real Time Transaction data), 45
+  and 47 (losses brought and carried forward are not in the exports), 53 (the exports do not
+  say whether a value was estimated) and TR3 box 18 (the exports do not separate income
+  expenses). Box 13.6 keeps the desk's claim code. TR3 box 17 is the Koinly income report.
+- As in Koinly, capital gains include its external (other) gains.
+- Still the desk engine, and marked so: holdings, highest balance, buy and sell, ledger
+  balance, transactions and balances per wallet, plus the pack's method statement, disposal
+  schedule, pool snapshots, income schedule, reconciliation, missing-cost, known-gaps, ledgers
+  and health files. The tax report page, the printable pack, the Koinly comparison, Ready to
+  file, the enquiry bundle and "Mark as done" also stay on the desk engine.

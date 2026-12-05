@@ -1,0 +1,217 @@
+# -*- coding: utf-8 -*-
+# Fork of BittyTax (AGPL-3.0). See LICENSE.
+"""Tests for the Koinly-matching reports module."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from bittytax.web import koinly_reports
+from bittytax.web.koinly_reports import (
+    BOX_18,
+    ENGINE,
+    LABEL,
+    apply_boxes,
+    capital_table,
+    costs_table,
+    gifts_table,
+    hmrc_lines,
+    income_table,
+    mirror_data,
+    notes,
+    other_table,
+)
+from bittytax.web.report_files import (
+    build_table,
+    complete_report,
+    pdf_lines,
+    period_bounds,
+    with_mirror,
+)
+
+LABEL_YEAR = "2024-25"
+RATE = "0.5"
+
+GAINS_HEADER = (
+    "Date Sold,Date Acquired,Asset,Amount,Cost (USD),Proceeds (USD),Gain / loss,"
+    "Notes,Wallet Name"
+)
+GAINS_ROWS = [
+    "2024-05-01 10:00,2024-01-01 09:00,AAA,1,100,150,50,Section 104 pool,W1",
+    "2024-05-01 10:00,2024-01-01 09:00,AAA,1,30,10,-20,Section 104 pool,W1",
+    "2024-06-01 11:00,2024-02-01 09:00,BBB,1,80,60,-20,External gain,W2",
+]
+HISTORY_HEADER = (
+    "Date,Type,Tag,Sending Wallet,Sent Amount,Sent Currency,Receiving Wallet,"
+    "Received Amount,Received Currency,Fee Amount,Fee Currency,Net Value (USD),"
+    "Fee Value (USD),Description"
+)
+HISTORY_ROWS = [
+    "2024-03-01 10:00,Cost,Cost,W1,1,AAA,,,AAA,0,,10,0,Cost row",
+    "2024-03-02 10:00,Transfer,Transfer,W1,1,AAA,W2,1,AAA,0,AAA,0,2,Transfer row",
+    "2024-03-03 10:00,Gift,Gift,W1,1,AAA,,,AAA,0,,40,0,Gift row",
+]
+INCOME_HEADER = "Date,Asset,Amount,Value (USD),Type,Description,Wallet Name"
+INCOME_ROWS = ["2024-04-01 10:00,AAA,1,20,Reward,Reward row,W1"]
+
+
+def _write_csv(path: Path, header: str, rows: List[str]) -> None:
+    lines = ["Title line", "", header] + rows
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _make_pack(root: Path, adjustments: Optional[List[Dict[str, Any]]] = None) -> None:
+    pack_dir = root / "koinly-mirror" / LABEL_YEAR
+    pack_dir.mkdir(parents=True)
+    _write_csv(pack_dir / "transaction_history.csv", HISTORY_HEADER, HISTORY_ROWS)
+    _write_csv(pack_dir / "capital_gains_report.csv", GAINS_HEADER, GAINS_ROWS)
+    _write_csv(pack_dir / "income_report.csv", INCOME_HEADER, INCOME_ROWS)
+    (pack_dir / "adjustments.json").write_text(json.dumps(adjustments or []), encoding="utf-8")
+
+
+def _make_rate(root: Path) -> None:
+    (root / "bridge-reference.json").write_text(
+        json.dumps({LABEL_YEAR: {"gbp_per_usd": RATE}}), encoding="utf-8"
+    )
+
+
+def _mirror(root: Path, adjustments: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    _make_pack(root, adjustments)
+    _make_rate(root)
+    data = mirror_data(root, 2025)
+    assert data is not None
+    return data
+
+
+def test_mirror_data_none(tmp_path: Path) -> None:
+    _make_pack(tmp_path)
+    _make_rate(tmp_path)
+    assert mirror_data(tmp_path, 2027) is None
+
+    no_rate = tmp_path / "no_rate"
+    no_rate.mkdir()
+    _make_pack(no_rate)
+    assert mirror_data(no_rate, 2025) is None
+
+    no_pack = tmp_path / "no_pack"
+    no_pack.mkdir()
+    _make_rate(no_pack)
+    assert mirror_data(no_pack, 2025) is None
+
+
+def test_boxes(tmp_path: Path) -> None:
+    mirror = _mirror(tmp_path)
+    boxes = mirror["boxes"]
+    assert boxes["13.1"] == "2"
+    assert boxes["13.2"] == "110.00"
+    assert boxes["13.3"] == "105.00"
+    assert boxes["13.4"] == "15.00"
+    assert boxes["13.5"] == "10.00"
+
+
+def test_adjustment(tmp_path: Path) -> None:
+    adjustments = [{"label": "Retag", "usd": "-10", "tiles": ["capital_gains", "other_gains"]}]
+    mirror = _mirror(tmp_path, adjustments)
+    boxes = mirror["boxes"]
+    assert boxes["13.5"] == "15.00"
+    assert boxes["13.2"] == "110.00"
+    _headers, rows, _ = capital_table(mirror)
+    assert any(row[0] == "adjustment" for row in rows)
+
+
+def test_tables(tmp_path: Path) -> None:
+    mirror = _mirror(tmp_path)
+
+    _, income_rows, _ = income_table(mirror)
+    assert any(row[0] == "total" and row[3] == "10.00" for row in income_rows)
+    assert any(row[5] == "18" and row[6] == BOX_18 for row in income_rows)
+
+    _, gift_rows, _ = gifts_table(mirror)
+    assert len(gift_rows) == 2
+    assert gift_rows[0][3] == "20.00"
+    assert gift_rows[-1][:4] == ["total", "", "", "20.00"]
+
+    _, cost_rows, _ = costs_table(mirror)
+    assert len(cost_rows) == 3
+    assert cost_rows[0][3] == "5.00"
+    assert cost_rows[1][3] == "1.00"
+    assert cost_rows[-1][3] == "6.00"
+
+    _, other_rows, _ = other_table(mirror)
+    assert len(other_rows) == 2
+    assert other_rows[-1][3] == "-10.00"
+
+    assert notes(LABEL_YEAR, koinly_reports.dec(RATE), [])[0] == LABEL + "."
+
+
+def test_apply_boxes(tmp_path: Path) -> None:
+    mirror = _mirror(tmp_path)
+    view: Dict[str, Any] = {
+        "banner": "B",
+        "boxes": [
+            {"box": box, "value": "x", "note": ""}
+            for box in ("13.1", "13.4", "13.6", "45", "53", "54")
+        ],
+    }
+    apply_boxes(view, mirror)
+    by_box = {box["box"]: box for box in view["boxes"]}
+    assert by_box["13.1"]["value"] == "2"
+    assert by_box["45"]["value"] == ""
+    assert by_box["45"]["note"]
+    assert by_box["53"]["value"] == ""
+    assert by_box["53"]["note"]
+    assert by_box["13.6"]["value"] == "x"
+    assert "0.5" in by_box["54"]["value"]
+    assert view["banner"].endswith(LABEL + ".")
+
+
+def test_hmrc_lines(tmp_path: Path) -> None:
+    mirror = _mirror(tmp_path)
+    lines = hmrc_lines(mirror, ["BANNER"])
+    assert "TR3 box 17 income: 10.00" in lines
+    assert any(line.startswith("SA108 box 45:") for line in lines)
+
+
+def _bundle(year: int) -> Dict[str, Any]:
+    start, end = period_bounds(year)
+    return {
+        "year": year,
+        "start": start,
+        "end": end,
+        "rows": [],
+        "disposals": [],
+        "income_rows": [],
+        "pools": {},
+        "all_rows": [],
+        "valuation_method": "",
+    }
+
+
+def test_downloads_switch_for_a_whole_mirror_year(tmp_path: Path) -> None:
+    _make_pack(tmp_path)
+    _make_rate(tmp_path)
+    bundle = with_mirror(_bundle(2025), tmp_path)
+    capital = build_table("capital-gains", bundle)
+    assert any(note.startswith(LABEL) for note in capital["notes"])
+    totals = {row[11]: row[12] for row in capital["rows"] if row[0] == "total"}
+    assert totals["13.4"] == "15.00" and totals["13.5"] == "10.00"
+    holdings = build_table("holdings", bundle)
+    assert ENGINE in holdings["notes"]
+    hmrc = pdf_lines("hmrc-summary", bundle)
+    assert "TR3 box 17 income: 10.00" in hmrc
+    report = complete_report(bundle)
+    assert report["tr3"][1]["amount"] == ""
+    assert any(note.startswith(LABEL) for note in report["mirror_notes"])
+    assert [row["amount"] for row in report["sa108"]][3] == "15.00"
+
+
+def test_downloads_keep_the_engine_otherwise(tmp_path: Path) -> None:
+    _make_pack(tmp_path)
+    _make_rate(tmp_path)
+    assert "mirror" not in with_mirror(_bundle(2027), tmp_path)
+    partial = _bundle(2025)
+    partial["end"] = partial["start"]
+    assert "mirror" not in with_mirror(partial, tmp_path)
+    assert "mirror" not in with_mirror(_bundle(2025), None)

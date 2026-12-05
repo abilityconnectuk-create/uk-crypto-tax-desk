@@ -13,9 +13,10 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 from .allocation_desk import claim_codes
 from .errors import DeskError
 from .events import read_events
+from .koinly_reports import LABEL, apply_boxes, income_total, mirror_data, summary
 from .losses import for_year
 from .pack import pack_context, pack_lines
-from .pack_sections import extra_files
+from .pack_sections import cover_text, extra_files
 from .sa108 import sa108_view
 from .year_pack import year_exports
 
@@ -53,6 +54,25 @@ audit-log.jsonl is the full desk log.
 """
 
 
+_MIRROR_README = """\
+{label}.
+For this year the files below use Koinly's own figures from the Koinly exports, converted at
+one indicative rate. They are not the desk engine:
+report.html, report.pdf, disposals.csv, income.csv, sa108.csv, cover.txt,
+awaiting-tax-review.txt, and reports/ capital-gains, income, other-gains, gifts, expenses,
+hmrc-summary and complete.
+Still the desk engine (the Koinly exports have no data for them): holdings.csv,
+transactions.csv, method-statement.txt, disposal-schedule.csv, pool-snapshots.csv,
+income-schedule.csv, koinly-reconciliation.csv, missing-cost.csv, known-gaps.csv,
+open-questions.txt, box-53-note.txt, health.csv, ledgers/, koinly-comparison, and reports/
+holdings, highest-balance, buy-sell, ledger-balance, transactions and wallet-balances.
+SA108 boxes 13.7, 13.8, 45, 47 and 53 and TR3 box 18 are left blank, each with a reason.
+Box 13.6 is the desk's claim code.
+{notes}
+
+"""
+
+
 def build_zip(desk: Any, tax_year: int) -> bytes:
     context = pack_context(desk, tax_year)
     losses = for_year(desk, tax_year)
@@ -64,9 +84,29 @@ def build_zip(desk: Any, tax_year: int) -> bytes:
         claim_codes=claim_codes(desk.root),
     )
     context["losses"] = losses
+    engine = dict(context)
+    readme = _README
+    mirror = mirror_data(desk.root, tax_year)
+    if mirror is not None:
+        report = dict(context["report"])
+        report["summary"] = summary(mirror)
+        report["disposals"] = list(mirror["disposals"])
+        report["income"] = {"amount": income_total(mirror), "rows": list(mirror["income"])}
+        sa108 = sa108_view(
+            report,
+            tax_year,
+            {},
+            rows=context.get("transactions"),
+            claim_codes=claim_codes(desk.root),
+        )
+        apply_boxes(sa108, mirror)
+        context = dict(context, report=report, sa108=sa108, losses={})
+        readme = _MIRROR_README.format(label=LABEL, notes="\n".join(mirror["notes"])) + _README
     lines = pack_lines(context)
+    if mirror is not None:
+        lines = list(mirror["notes"]) + lines
     files: Dict[str, Any] = {
-        "README.txt": _README,
+        "README.txt": readme,
         "report.html": _html(lines),
         "report.pdf": _pdf(lines),
         "disposals.csv": _rows(context["report"].get("disposals") or []),
@@ -79,7 +119,9 @@ def build_zip(desk: Any, tax_year: int) -> bytes:
         "health.csv": _rows((context.get("health") or {}).get("issues") or []),
         "audit.txt": _audit(desk.root),
     }
-    files.update(extra_files(desk, tax_year, context))
+    files.update(extra_files(desk, tax_year, engine))
+    if mirror is not None:
+        files["cover.txt"] = cover_text(sa108, context["report"], {}, tax_year, desk)
     files.update(_year_files(desk, tax_year))
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:

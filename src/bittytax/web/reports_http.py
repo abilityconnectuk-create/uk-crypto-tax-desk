@@ -40,6 +40,7 @@ from .report_files import (
     known_slug,
     load_bundle,
     render_download,
+    with_mirror,
 )
 from .report_io import BANNER, pence
 from .reports_desk import mark_done, page_model, resolve_period, tax_years
@@ -129,7 +130,7 @@ def _page(handler: Any, desk: Any) -> None:
 def _complete_page(handler: Any, desk: Any) -> None:
     period = _period(handler, desk)
     year = int(period["year"])
-    bundle = load_bundle(desk, period["start"], period["end"], year)
+    bundle = with_mirror(load_bundle(desk, period["start"], period["end"], year), desk.root)
     view = complete_report(bundle)
     view["banner"] = BANNER
     view["period"] = {
@@ -385,7 +386,7 @@ def _download(handler: Any, desk: Any, slug: str, fmt: str) -> None:
         return
     period = _period(handler, desk)
     bundle = load_bundle(desk, period["start"], period["end"], int(period["year"]))
-    body = render_download(slug, fmt, bundle, desk.root)
+    body = render_download(slug, fmt, with_mirror(bundle, desk.root), desk.root)
     handler._send(200, body, _TYPES[fmt], f"{slug}-{period['year']}.{fmt}")
 
 

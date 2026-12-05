@@ -6,9 +6,11 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..config import config
+from . import koinly_reports as mirror_out
 from .complete_report import complete_csv as _complete_csv
 from .complete_report import complete_lines as _complete_plain_lines
 from .complete_report import complete_report as _complete_view
@@ -134,6 +136,26 @@ def load_bundle(
     }
 
 
+def with_mirror(bundle: Mapping[str, Any], root: Any) -> Dict[str, Any]:
+    """The bundle with the Koinly-matching rows for a whole 2024-25 or 2025-26 tax year.
+
+    Only the outputs Mark switched read ``mirror``: the SA108 and TR3 totals, the capital
+    gains, income, other gains, gifts and expenses reports, the HMRC summary and the complete
+    report. Any other period, a missing Koinly pack or a missing rate keeps the desk engine.
+    """
+    copy = dict(bundle)
+    year = int(bundle.get("year") or 0)
+    if root is None or (bundle.get("start"), bundle.get("end")) != period_bounds(year):
+        return copy
+    mirror = mirror_out.mirror_data(Path(root), year)
+    if mirror is None:
+        return copy
+    copy["mirror"] = mirror
+    copy["disposals"] = list(mirror["disposals"])
+    copy["valuation_method"] = mirror["method"]
+    return copy
+
+
 def bundle_figures(bundle: Mapping[str, Any]) -> Dict[str, str]:
     """The five tiles. Other gains are not added to capital gains."""
     capital = sum((money(row.get("gain")) for row in bundle.get("disposals") or []), Decimal(0))
@@ -184,6 +206,8 @@ def build_table(slug: str, bundle: Mapping[str, Any]) -> Dict[str, Any]:
     if builder is None:
         raise DeskError("That report is not on this desk.")
     headers, rows, extra = builder(bundle)
+    if bundle.get("mirror") and slug not in _MIRRORED:
+        extra = [mirror_out.ENGINE] + list(extra)
     return {
         "slug": slug,
         "headers": headers,
@@ -228,6 +252,8 @@ def gains_by_month(bundle: Mapping[str, Any]) -> List[Tuple[str, Decimal]]:
 
 
 def _capital(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.capital_table(bundle["mirror"])
     rows = []
     for row in bundle.get("disposals") or []:
         rule = str(row.get("matching_rule") or matching_rule(str(row.get("disposal_type") or "")))
@@ -251,6 +277,8 @@ def _capital(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], Lis
 
 
 def _income(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.income_table(bundle["mirror"])
     headers = ["date", "asset", "tag", "amount", "expenses", "tr3_box", "description"]
     rows = []
     total = Decimal(0)
@@ -279,6 +307,8 @@ def _income(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List
 
 
 def _other(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.other_table(bundle["mirror"])
     headers = ["date", "asset", "kind", "amount", "capital_gains", "note"]
     rows = []
     for line in _other_lines(bundle):
@@ -296,6 +326,8 @@ def _other(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[
 
 
 def _gifts(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.gifts_table(bundle["mirror"])
     headers = ["date", "asset", "kind", "value", "disposed", "note"]
     return headers, _gift_rows(bundle), [_NOT_DISPOSED]
 
@@ -314,6 +346,8 @@ def _holdings(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], Li
 
 
 def _expenses(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.costs_table(bundle["mirror"])
     headers = ["date", "asset", "wallet", "amount", "note"]
     rows = []
     for row in bundle.get("rows") or []:
@@ -447,6 +481,8 @@ _BUILDERS = {
 
 
 def _hmrc_lines(bundle: Mapping[str, Any]) -> List[str]:
+    if bundle.get("mirror"):
+        return mirror_out.hmrc_lines(bundle["mirror"], note_list(int(bundle.get("year") or 0)))
     lines = note_list(int(bundle.get("year") or 0), ["HMRC summary. SA108 and TR3."])
     for box, label, amount in _sa108_totals(bundle):
         lines.append(f"SA108 box {box} {label}: {amount}")
@@ -500,6 +536,7 @@ def _complete(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], Li
 
 
 _BUILDERS["complete"] = _complete
+_MIRRORED = {"capital-gains", "income", "other-gains", "gifts", "expenses", "complete"}
 
 
 def _wallet_lines(bundle: Mapping[str, Any]) -> List[str]:
@@ -532,6 +569,8 @@ def _wallet_lines(bundle: Mapping[str, Any]) -> List[str]:
 
 
 def _sa108_totals(bundle: Mapping[str, Any]) -> List[Tuple[str, str, str]]:
+    if bundle.get("mirror"):
+        return mirror_out.sa108_totals(bundle["mirror"])
     disposals = list(bundle.get("disposals") or [])
     report = {"summary": _summary_from(disposals), "disposals": disposals}
     view = sa108_view(report, int(bundle.get("year") or 0))
@@ -592,12 +631,16 @@ def _summary_from(disposals: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
 
 
 def _income_lines(bundle: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    if bundle.get("mirror"):
+        return list(mirror_out.income_lines(bundle["mirror"]))
     report = {"income": {"rows": list(bundle.get("income_rows") or [])}}
     schedule = build_schedule(report, bundle.get("rows") or [], int(bundle.get("year") or 0))
     return list(schedule.get("rows") or [])
 
 
 def _other_lines(bundle: Mapping[str, Any]) -> List[Dict[str, str]]:
+    if bundle.get("mirror"):
+        return [dict(row) for row in bundle["mirror"]["other"]]
     capital = Decimal(0)
     futures = futures_report(
         list(bundle.get("rows") or []), capital, False, int(bundle.get("year") or 0)

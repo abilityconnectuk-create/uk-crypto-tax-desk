@@ -52,3 +52,34 @@ def test_the_pack_contains_the_named_files(tmp_path: Path) -> None:
         assert b"\r" not in archive.read("reports/capital-gains.csv")
         comparison = archive.read("koinly-comparison.txt").decode("utf-8")
         assert "No Koinly report" in comparison
+
+
+def test_mirror_year_pack_uses_koinly_matching_figures(tmp_path: Path) -> None:
+    desk = Desk(tmp_path)
+    desk.import_bytes(SAMPLE.name, SAMPLE.read_bytes())
+    folder = tmp_path / "koinly-mirror" / "2024-25"
+    folder.mkdir(parents=True)
+    head = "Report\n\n"
+    (folder / "x_transaction_history.csv").write_text(
+        head + "Date,Type,Tag,Net Value (USD),Fee Value (USD)\n2024-05-01,transfer,,0,2.00\n",
+        encoding="utf-8",
+    )
+    (folder / "x_capital_gains_report.csv").write_text(
+        head + "Date Sold,Asset,Cost (USD),Proceeds (USD),Gain / loss,Notes,Wallet Name\n"
+        "2024-05-02 10:00,AAA,10,30,20.00,,W\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "bridge-reference.json").write_text(
+        '{"2024-25": {"gbp_per_usd": "0.5"}}', encoding="utf-8"
+    )
+    with zipfile.ZipFile(io.BytesIO(build_zip(desk, 2025))) as archive:
+        readme = archive.read("README.txt").decode("utf-8")
+        assert readme.startswith("Koinly-matching (from Koinly exports), not the desk engine.")
+        boxes = archive.read("sa108.csv").decode("utf-8")
+        assert "13.4,Gains in the year, before losses,10.00" in boxes.replace('"', "")
+        assert "Koinly-matching" in archive.read("reports/capital-gains.csv").decode("utf-8")
+        assert "Desk engine, not Koinly-matching" in archive.read("reports/holdings.csv").decode(
+            "utf-8"
+        )
+        cover = archive.read("cover.txt").decode("utf-8")
+        assert "10.00" in cover

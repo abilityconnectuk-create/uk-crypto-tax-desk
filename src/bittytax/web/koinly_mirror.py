@@ -22,9 +22,9 @@ MIRROR_YEARS = (2025, 2026)
 MIRROR_DIR = "koinly-mirror"
 ADJUSTMENTS = "adjustments.json"
 TILE_KEYS = ("capital_gains", "income", "costs", "other_gains", "gifts")
-_COST_TAGS = {"cost", "other fee"}
-_GIFT_TAGS = {"gift", "donation", "lost", "stolen"}
-_INCOME_TAGS = {"reward", "lending interest", "airdrop", "other income", "mining", "salary"}
+COST_TAGS = {"cost", "other fee"}
+GIFT_TAGS = {"gift", "donation", "lost", "stolen"}
+INCOME_TAGS = {"reward", "lending interest", "airdrop", "other income", "mining", "salary"}
 _HEADER_HINTS = {"Date", "Type", "Tag", "Gain / loss", "Value (USD)", "Net Value (USD)"}
 _SUFFIXES = {
     "history": "transaction_history.csv",
@@ -86,11 +86,11 @@ def mirror_tiles(
     for row in history:
         tag = str(row.get("Tag") or "").strip().casefold()
         value = _dec(row.get("Net Value (USD)"))
-        if income is None and tag in _INCOME_TAGS:
+        if income is None and tag in INCOME_TAGS:
             tiles["income"] += value
-        if tag in _COST_TAGS:
+        if tag in COST_TAGS:
             tiles["costs"] += value
-        if tag in _GIFT_TAGS:
+        if tag in GIFT_TAGS:
             tiles["gifts"] += value
         if str(row.get("Type") or "").strip().casefold() == "transfer":
             tiles["costs"] += _dec(row.get("Fee Value (USD)"))
@@ -114,6 +114,38 @@ def load_adjustments(folder: Path) -> Tuple[List[Dict[str, Any]], str]:
     return [item for item in items if isinstance(item, dict)], ""
 
 
+def load_pack(root: Path, label: str) -> Optional[Dict[str, Any]]:
+    """The Koinly rows in ``koinly-mirror/<label>``, or None when the pack is missing.
+
+    The result holds ``history``, ``gains``, ``income`` (None without an income report),
+    ``adjustments`` and ``problem``.
+    """
+    folder = Path(root) / MIRROR_DIR / label
+    files = find_files(folder)
+    if files["history"] is None or files["gains"] is None:
+        return None
+    adjustments, problem = load_adjustments(folder)
+    return {
+        "history": read_report(files["history"]),
+        "gains": read_report(files["gains"]),
+        "income": read_report(files["income"]) if files["income"] else None,
+        "adjustments": adjustments,
+        "problem": problem,
+    }
+
+
+def reference_rate(root: Path, label: str) -> Optional[Decimal]:
+    """Pounds per US dollar for the year, from ``bridge-reference.json``, or None."""
+    path = Path(root) / "bridge-reference.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    block = data.get(label) if isinstance(data, dict) else None
+    rate = _dec_or_none(block.get("gbp_per_usd")) if isinstance(block, dict) else None
+    return rate if rate is not None and rate > 0 else None
+
+
 def mirror_values(root: Path, year: int, label: str) -> Optional[Dict[str, Any]]:
     """The mirror tiles in US dollars, or None when the mirror is off or its pack is missing.
 
@@ -122,18 +154,14 @@ def mirror_values(root: Path, year: int, label: str) -> Optional[Dict[str, Any]]
     """
     if not enabled(year):
         return None
-    files = find_files(Path(root) / MIRROR_DIR / label)
-    if files["history"] is None or files["gains"] is None:
+    pack = load_pack(root, label)
+    if pack is None:
         return None
-    adjustments, problem = load_adjustments(Path(root) / MIRROR_DIR / label)
-    history = read_report(files["history"])
-    gains = read_report(files["gains"])
-    income = read_report(files["income"]) if files["income"] else None
     return {
-        "tiles": mirror_tiles(history, gains, income, adjustments),
-        "adjustments": adjustments,
-        "problem": problem,
-        "counts": {"history": len(history), "gains": len(gains)},
+        "tiles": mirror_tiles(pack["history"], pack["gains"], pack["income"], pack["adjustments"]),
+        "adjustments": pack["adjustments"],
+        "problem": pack["problem"],
+        "counts": {"history": len(pack["history"]), "gains": len(pack["gains"])},
     }
 
 
@@ -187,6 +215,11 @@ def mirror_view(
 
 def _cells(line: str) -> List[str]:
     return [cell.strip() for cell in next(csv.reader([line]), [])]
+
+
+def dec(value: Any) -> Decimal:
+    """A Koinly number as a Decimal; blank or unreadable is zero."""
+    return _dec(value)
 
 
 def _dec(value: Any) -> Decimal:
