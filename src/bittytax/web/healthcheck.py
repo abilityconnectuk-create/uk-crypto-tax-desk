@@ -265,7 +265,8 @@ def run(  # pylint: disable=too-many-arguments,too-many-locals
     work = state_dir / "work"
     if use_copy:
         if not (resume and work.is_dir()):
-            shutil.copytree(live_root, work, dirs_exist_ok=True, ignore=_skip(state_dir, live_root))
+            shutil.rmtree(work, ignore_errors=True)
+            shutil.copytree(live_root, work, ignore=_skip(state_dir, live_root))
         run_root: Path = work
     else:
         run_root = live_root
