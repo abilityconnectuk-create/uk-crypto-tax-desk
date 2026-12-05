@@ -614,14 +614,27 @@ def _handler_for(  # pylint: disable=too-many-statements
 
         def _health(self, query: Mapping[str, List[str]]) -> None:
             year = _year(_field(query, "tax_year"))
-            self._page(
-                "health.html",
-                "Health",
+
+            def render(found: Any) -> None:
+                self._page(
+                    "health.html",
+                    "Health",
+                    section="health",
+                    health=found,
+                    years=supported_years(),
+                    tax_year=year,
+                    accountant_review=accountant_review_items(year),
+                )
+
+            calc_jobs.serve(
+                self,
+                desk,
+                "health",
+                year,
+                lambda: desk.health(year),
+                render,
+                title="Data health",
                 section="health",
-                health=desk.health(year),
-                years=supported_years(),
-                tax_year=year,
-                accountant_review=accountant_review_items(year),
             )
 
         def _review(self, query: Mapping[str, List[str]]) -> None:
@@ -719,23 +732,43 @@ def _handler_for(  # pylint: disable=too-many-statements
 
         def _pack(self, query: Mapping[str, List[str]], pdf: bool) -> None:
             year = _year(_field(query, "tax_year"))
+            if not pdf:
+                calc_jobs.serve(
+                    self,
+                    desk,
+                    "pack",
+                    year,
+                    lambda: pack_context(desk, year),
+                    lambda found: self._page("pack.html", "Report pack", section="report", **found),
+                    title="Report pack",
+                    section="report",
+                )
+                return
             context = pack_context(desk, year)
-            if pdf:
-                body = render_pdf(pack_lines(context))
-                if body is not None:
-                    self._send(200, body, "application/pdf", f"bittytax-{year}-pack.pdf")
-                    return
+            body = render_pdf(pack_lines(context))
+            if body is not None:
+                self._send(200, body, "application/pdf", f"bittytax-{year}-pack.pdf")
+                return
             self._page("pack.html", "Report pack", section="report", **context)
 
         def _koinly(self, query: Mapping[str, List[str]]) -> None:
             year = _year(_field(query, "tax_year"))
-            self._page(
-                "koinly.html",
-                "Koinly",
+            calc_jobs.serve(
+                self,
+                desk,
+                "koinly",
+                year,
+                lambda: koinly_page(desk, year),
+                lambda found: self._page(
+                    "koinly.html",
+                    "Koinly",
+                    section="koinly",
+                    years=supported_years(),
+                    tax_year=year,
+                    **found,
+                ),
+                title="Koinly check",
                 section="koinly",
-                years=supported_years(),
-                tax_year=year,
-                **koinly_page(desk, year),
             )
 
         def _koinly_post(self) -> None:

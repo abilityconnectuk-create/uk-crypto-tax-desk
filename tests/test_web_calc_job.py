@@ -121,3 +121,37 @@ def test_quiet_server_ignores_a_closed_pipe(monkeypatch: Any) -> None:
         lambda: (BrokenPipeError, BrokenPipeError("closed"), None),
     )
     assert calc_jobs.disconnected()
+
+
+def test_health_page_answers_while_the_year_is_calculating(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(calc_jobs, "heavy_ledger", lambda _root: True)
+    release = threading.Event()
+
+    def slow(_self: Any, _year: int) -> dict:
+        release.wait(5)
+        return {"issues": [], "counts": {}, "total": 0, "calculator_note": "", "tax_year": 2024}
+
+    monkeypatch.setattr("bittytax.web.store.Desk.health", slow)
+    httpd: ThreadingHTTPServer = bind_server(tmp_path, 0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = int(httpd.server_address[1])
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/health?tax_year=2024", timeout=5) as response:
+            assert "Calculating" in response.read().decode("utf-8")
+        release.set()
+        page = ""
+        for _ in range(20):
+            with urlopen(f"http://127.0.0.1:{port}/health?tax_year=2024", timeout=5) as response:
+                page = response.read().decode("utf-8")
+            if "Calculating" not in page:
+                break
+            time.sleep(0.1)
+        assert "Calculating" not in page
+    finally:
+        release.set()
+        httpd.shutdown()
+        thread.join(timeout=5)
+        httpd.server_close()
