@@ -135,8 +135,16 @@
                             <td>
                                 {{ box.label }}
                                 {% if box.note %}
-                                    <br>
-                                    <span>{{ box.note }}</span>
+                                    {% set short = box.note.split(". ")[0].rstrip(".") ~ "." %}
+                                    {% if short|length < box.note|length %}
+                                        <details class="box-why">
+                                            <summary>{{ short }}</summary>
+                                            <span>{{ box.note }}</span>
+                                        </details>
+                                    {% else %}
+                                        <br>
+                                        <span>{{ box.note }}</span>
+                                    {% endif %}
                                 {% endif %}
                             </td>
                             <td>

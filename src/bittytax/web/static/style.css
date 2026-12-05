@@ -1598,3 +1598,26 @@ body {background: var(--bg);}
 /* Larger text, chosen with the A+ button in the top bar */
 html.text-large body { zoom: 1.125; }
 .text-btn { font-weight: 700; }
+
+/* SA108 box notes: one short line, the full reason behind "why" */
+.box-why { margin-top: 0.2rem; font-size: 0.85em; color: var(--muted); }
+.box-why summary { cursor: pointer; list-style: none; }
+.box-why summary::-webkit-details-marker { display: none; }
+.box-why summary::after { content: " Why?"; color: var(--blue); }
+.box-why[open] summary::after { content: ""; }
+
+/* Phones and small tablets */
+@media (max-width: 768px) {
+  main table,
+  .card table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .topbar { flex-wrap: wrap; row-gap: 0.4rem; }
+  .topbar .top-btn { display: none; }
+  .filters { flex-direction: column; align-items: stretch; }
+  .filters label, .filters input, .filters select { width: 100%; }
+  button, .btn, .icon-btn, nav a { min-height: 40px; }
+  .page-head { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+}
+@media (max-width: 420px) {
+  .basis-badge { font-size: 0.68rem; }
+  .user-chip { display: none; }
+}
