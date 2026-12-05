@@ -178,14 +178,16 @@ _LINES: Tuple[Dict[str, Any], ...] = (
         "id": "d-other-gains-box-17",
         "section": "D",
         "mirror_only": True,
-        "title": "Koinly's external (other) gains in the SA108 crypto boxes",
+        "title": "Koinly's futures and other gains stay in the SA108 crypto boxes",
         "detail": (
-            "The 1 December rule would move Koinly's external (other) gains from the SA108"
-            " crypto boxes to SA100 box 17. It applies to no figure: the Koinly-matching"
-            " outputs stay as Koinly has them."
+            'Decided by Mark on 5 December 2026 (08:59 UK): "Follow Koinly and keep the'
+            ' futures and other gains in the capital gains boxes for 2024/25 and 2025/26."'
+            " Koinly's treatment is kept: they stay in the SA108 crypto capital gains boxes."
+            " The 1 December rule (SA100 box 17) is not applied to these two years."
         ),
         "refs": (),
-        "status": "Mark to decide",
+        "status": "Decided by Mark, 5 Dec 2026: keep Koinly",
+        "who": "Mark",
     },
     {
         "id": "d-zero-gift-received",

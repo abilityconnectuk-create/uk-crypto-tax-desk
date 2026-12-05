@@ -151,9 +151,12 @@ An item with no date at all cannot be converted at a daily rate. It falls back t
 the year and is flagged as undated on the tile banner, the bridge page and the notes.
 
 The rulings list is shown as "Improvements on Koinly, for Mark to decide". Those items are
-applied to no figure; Mark decides each one. For 2024-25 and 2025-26 the list includes one line:
-the 1 December rule would move Koinly's external (other) gains from the SA108 crypto boxes to
-SA100 box 17. The outputs stay as Koinly has them. Line statuses that used to read "accountant to
+applied to no figure; Mark decides each one. For 2024-25 and 2025-26 the list includes one decided
+line: Mark decided on 5 December 2026 to follow Koinly and keep the futures and other gains in
+the SA108 crypto capital gains boxes, so the 1 December rule (SA100 box 17) is not applied to
+those two years. The decision, his words and the date are recorded under
+`desk_review.futures.koinly_basis_decision` in the 2024-25 and 2025-26 rule files. The 2026-27
+rule is unchanged. Line statuses that used to read "accountant to
 confirm" now read "Mark to decide".
 
 ### Pounds: Bank of England daily rate

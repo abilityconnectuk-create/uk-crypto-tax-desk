@@ -18,6 +18,7 @@ import pytest
 from bittytax.web import bridge
 from bittytax.web.bridge_config import lines_for
 from bittytax.web.report_files import tile_gifts
+from bittytax.web.rules import load_rules
 from bittytax.web.server import bind_server
 
 _PERIOD = {"kind": "tax", "year": 2026, "start": date(2025, 4, 6), "end": date(2026, 4, 5)}
@@ -483,4 +484,17 @@ def test_box_17_improvement_line_is_for_the_mirror_years_only() -> None:
     assert "d-other-gains-box-17" not in [line["id"] for line in lines_for(2027)]
     found = next(line for line in lines_for(2025) if line["id"] == "d-other-gains-box-17")
     assert "SA100 box 17" in found["detail"]
-    assert found["status"] == "Mark to decide"
+    assert found["status"] == "Decided by Mark, 5 Dec 2026: keep Koinly"
+    assert found["who"] == "Mark"
+    assert "Mark to decide" not in found["status"]
+
+
+def test_box_17_decision_recorded_for_the_mirror_years_only() -> None:
+    for year in (2025, 2026):
+        futures = (load_rules(year) or {})["desk_review"]["futures"]
+        decision = futures["koinly_basis_decision"]
+        assert decision["decided_by"] == "Mark"
+        assert decision["decided"].startswith("2026-12-05 08:59")
+        assert "Follow Koinly" in decision["words"]
+    later = (load_rules(2027) or {})["desk_review"]["futures"]
+    assert "koinly_basis_decision" not in later

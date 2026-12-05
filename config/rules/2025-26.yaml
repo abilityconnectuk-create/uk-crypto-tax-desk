@@ -414,6 +414,17 @@ desk_review:
       gain or loss in boxes 13.4 or 13.5. Combine with capital gains only
       in the comparison view. Tilly ruling 1 Dec 2026, approved by Mark
       1 Dec 2026.
+    koinly_basis_decision:
+      decided_by: Mark
+      decided: "2026-12-05 08:59 Europe/London"
+      words: >
+        Follow Koinly and keep the futures and other gains in the capital gains
+        boxes for 2024/25 and 2025/26.
+      note: >
+        For this year the Koinly-matching outputs keep Koinly's treatment:
+        futures and other gains stay in the SA108 crypto capital gains boxes
+        (13.4 and 13.5), not SA100 box 17. The 1 Dec 2026 rule above is not
+        applied to those outputs. Relayed by Tilly.
     exchanges:
       default_recognised: false
       recognised: []
