@@ -126,8 +126,9 @@
                                 <th>Mirror (US$)</th>
                                 <th>Koinly as signed off (US$)</th>
                                 <th>Unexplained (US$)</th>
-                                <th>Mirror, indicative (£)</th>
-                                <th>Unexplained, indicative (£)</th>
+                                <th>Mirror (£, Bank of England daily rate per row)</th>
+                                <th>Cross-check (£, one rate for the year)</th>
+                                <th>Unexplained (£, one rate, indicative)</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -138,11 +139,17 @@
                                     <td>{{ row.koinly_usd }}</td>
                                     <td>{{ row.gap_usd }}</td>
                                     <td>{{ row.mirror_gbp }}</td>
+                                    <td>{{ row.indicative_gbp }}</td>
                                     <td>{{ row.gap_gbp }}</td>
                                 </tr>
                             {% endfor %}
                         </tbody>
                     </table>
+                    <p class="br-note">
+                        Pounds: each Koinly row is converted at the {{ view.mirror.rates.text }} on its own date (the previous business day on weekends and bank holidays), then summed.
+                        {% if view.mirror.rates.source %}Rates file: {{ view.mirror.rates.source }}.{% endif %}
+                    </p>
+                    {% if view.mirror.rates.gaps %}<p class="br-note">{{ view.mirror.rates.gaps }}</p>{% endif %}
                     {% if view.mirror.adjustments %}
                         <p class="br-note">Koinly changes made after the export, included above:</p>
                         <ul class="br-groups">

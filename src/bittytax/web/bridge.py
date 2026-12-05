@@ -118,22 +118,23 @@ def bridge_model(desk: Any, period: Mapping[str, Any]) -> Dict[str, Any]:
 def koinly_matching_tiles(root: Path, year: int) -> Optional[Dict[str, Any]]:
     """The Koinly-matching tax-year tiles for a mirror year, or None to keep the desk figures.
 
-    US dollars are the Koinly figures; pounds are indicative, at the rate in the bridge
-    reference file. With no rate the pound values are None and the page shows dollars only.
+    US dollars are the Koinly figures. Pounds are converted per row at the Bank of England
+    daily rate and then summed. ``indicative`` is the one yearly rate, kept as a cross-check.
+    With no rates file the pound values are None and the page shows dollars only.
     """
     label = year_label(year)
     values = mirror_values(root, year, label)
     if values is None:
         return None
-    reference, _problem = load_year_file(root, REFERENCE_FILE, label)
-    rate = _rate(reference)
     usd = {key: values["tiles"][key] for key in TILE_KEYS}
     return {
         "label": label,
         "usd": usd,
-        "gbp": {key: amount * rate for key, amount in usd.items()} if rate else None,
-        "rate": rate,
-        "rate_label": str((reference or {}).get("rate_label") or ""),
+        "gbp": values["gbp"],
+        "indicative": values["indicative"],
+        "rate": values["rate"],
+        "rates_report": values["rates_report"],
+        "rates_source": values["rates_source"],
         "adjustments": len(values["adjustments"]),
     }
 

@@ -5,10 +5,10 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from bittytax.web import koinly_reports
 from bittytax.web.koinly_reports import (
     BOX_18,
     ENGINE,
@@ -20,7 +20,6 @@ from bittytax.web.koinly_reports import (
     hmrc_lines,
     income_table,
     mirror_data,
-    notes,
     other_table,
 )
 from bittytax.web.report_files import (
@@ -72,8 +71,20 @@ def _make_pack(root: Path, adjustments: Optional[List[Dict[str, Any]]] = None) -
 
 
 def _make_rate(root: Path) -> None:
+    """One cross-check rate, and made-up daily rates: 0.5, except 1 May 0.4 and 31 May 0.6."""
     (root / "bridge-reference.json").write_text(
         json.dumps({LABEL_YEAR: {"gbp_per_usd": RATE}}), encoding="utf-8"
+    )
+    lines = ["date,rate"]
+    day = date(2024, 3, 1)
+    while day <= date(2024, 7, 1):
+        if day.weekday() < 5:
+            rate = {"2024-05-01": "0.4", "2024-05-31": "0.6"}.get(day.isoformat(), "0.5")
+            lines.append(f"{day.isoformat()},{rate}")
+        day += timedelta(days=1)
+    (root / "rates.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (root / "desk-settings.json").write_text(
+        json.dumps({"usd_gbp_rates_csv": "rates.csv"}), encoding="utf-8"
     )
 
 
@@ -90,10 +101,13 @@ def test_mirror_data_none(tmp_path: Path) -> None:
     _make_rate(tmp_path)
     assert mirror_data(tmp_path, 2027) is None
 
-    no_rate = tmp_path / "no_rate"
-    no_rate.mkdir()
-    _make_pack(no_rate)
-    assert mirror_data(no_rate, 2025) is None
+    no_rates = tmp_path / "no_rates"
+    no_rates.mkdir()
+    _make_pack(no_rates)
+    found = mirror_data(no_rates, 2025)
+    assert found is not None
+    assert found["rates_source"].endswith("boe-xudluss-usd-gbp.csv")
+    assert "2024-03-01" in found["rates_report"]["missing_days"]
 
     no_pack = tmp_path / "no_pack"
     no_pack.mkdir()
@@ -105,18 +119,19 @@ def test_boxes(tmp_path: Path) -> None:
     mirror = _mirror(tmp_path)
     boxes = mirror["boxes"]
     assert boxes["13.1"] == "2"
-    assert boxes["13.2"] == "110.00"
-    assert boxes["13.3"] == "105.00"
-    assert boxes["13.4"] == "15.00"
-    assert boxes["13.5"] == "10.00"
+    assert boxes["13.2"] == "100.00"
+    assert boxes["13.3"] == "100.00"
+    assert boxes["13.4"] == "12.00"
+    assert boxes["13.5"] == "12.00"
 
 
 def test_adjustment(tmp_path: Path) -> None:
     adjustments = [{"label": "Retag", "usd": "-10", "tiles": ["capital_gains", "other_gains"]}]
     mirror = _mirror(tmp_path, adjustments)
     boxes = mirror["boxes"]
-    assert boxes["13.5"] == "15.00"
-    assert boxes["13.2"] == "110.00"
+    assert boxes["13.5"] == "17.00"
+    assert boxes["13.2"] == "100.00"
+    assert mirror["rates_report"]["undated"] == ["Retag"]
     _headers, rows, _ = capital_table(mirror)
     assert any(row[0] == "adjustment" for row in rows)
 
@@ -141,9 +156,10 @@ def test_tables(tmp_path: Path) -> None:
 
     _, other_rows, _ = other_table(mirror)
     assert len(other_rows) == 2
-    assert other_rows[-1][3] == "-10.00"
+    assert other_rows[-1][3] == "-12.00"
 
-    assert notes(LABEL_YEAR, koinly_reports.dec(RATE), [])[0] == LABEL + "."
+    assert mirror["notes"][0] == LABEL + "."
+    assert any(note.startswith("Cross-check at one rate of") for note in mirror["notes"])
 
 
 def test_apply_boxes(tmp_path: Path) -> None:
@@ -196,7 +212,7 @@ def test_downloads_switch_for_a_whole_mirror_year(tmp_path: Path) -> None:
     capital = build_table("capital-gains", bundle)
     assert any(note.startswith(LABEL) for note in capital["notes"])
     totals = {row[11]: row[12] for row in capital["rows"] if row[0] == "total"}
-    assert totals["13.4"] == "15.00" and totals["13.5"] == "10.00"
+    assert totals["13.4"] == "12.00" and totals["13.5"] == "12.00"
     holdings = build_table("holdings", bundle)
     assert ENGINE in holdings["notes"]
     hmrc = pdf_lines("hmrc-summary", bundle)
@@ -204,7 +220,7 @@ def test_downloads_switch_for_a_whole_mirror_year(tmp_path: Path) -> None:
     report = complete_report(bundle)
     assert report["tr3"][1]["amount"] == ""
     assert any(note.startswith(LABEL) for note in report["mirror_notes"])
-    assert [row["amount"] for row in report["sa108"]][3] == "15.00"
+    assert [row["amount"] for row in report["sa108"]][3] == "12.00"
 
 
 def test_downloads_keep_the_engine_otherwise(tmp_path: Path) -> None:
@@ -215,3 +231,28 @@ def test_downloads_keep_the_engine_otherwise(tmp_path: Path) -> None:
     partial["end"] = partial["start"]
     assert "mirror" not in with_mirror(partial, tmp_path)
     assert "mirror" not in with_mirror(_bundle(2025), None)
+
+
+def test_a_day_with_no_rate_is_reported_and_left_out(tmp_path: Path) -> None:
+    _make_pack(tmp_path)
+    _make_rate(tmp_path)
+    (tmp_path / "rates.csv").write_text("date,rate\n2024-05-01,0.4\n", encoding="utf-8")
+    mirror = mirror_data(tmp_path, 2025)
+    assert mirror is not None
+    report = mirror["rates_report"]
+    assert report["missing_rows"] > 0
+    assert "2024-04-01" in report["missing_days"]
+    assert any("had no rate" in note for note in mirror["notes"])
+    assert mirror["boxes"]["13.2"] == "64.00"
+
+
+def test_adjustment_with_dated_rows_uses_daily_rates(tmp_path: Path) -> None:
+    item = {
+        "label": "Dated",
+        "usd": "-30",
+        "tiles": ["capital_gains"],
+        "rows": [{"date": "2024-05-01", "usd": "-10"}, {"date": "2024-05-31", "usd": "-20"}],
+    }
+    mirror = _mirror(tmp_path, [item])
+    assert mirror["boxes"]["13.5"] == "28.00"
+    assert not mirror["rates_report"]["undated"]

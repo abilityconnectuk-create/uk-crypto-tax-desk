@@ -128,29 +128,54 @@ The five tiles are built in US dollars as follows:
 
 Changes made in Koinly after the export can be listed in `adjustments.json` in the same folder.
 Each item has four fields: `label` (what changed), `usd` (the amount in US dollars), `tiles` (the
-tile keys it applies to) and `source` (where it came from). For example:
+tile keys it applies to) and `source` (where it came from). Two optional fields give the date to
+convert at: `date` (one day) or `rows` (a list of `{"date": ..., "usd": ...}` parts that add up to
+`usd`). For example:
 
 ```json
-[{"label": "Fee re-tagged in Koinly", "usd": "-12.50", "tiles": ["costs"], "source": "Koinly 2025-06"}]
+[{"label": "Fee re-tagged in Koinly", "usd": "-12.50", "tiles": ["costs"], "source": "Koinly 2025-06", "date": "2025-06-14"}]
 ```
 
+An item with no date cannot be converted at a daily rate. It falls back to the one-rate figure for
+the year and is flagged as undated on the tile banner, the bridge page and the notes.
+
 The rulings list is shown as "Improvements on Koinly, for Mark to decide". Those items are
-applied to no figure; Mark decides each one. Line statuses that used to read "accountant to
+applied to no figure; Mark decides each one. For 2024-25 and 2025-26 the list includes one line:
+the 1 December rule would move Koinly's external (other) gains from the SA108 crypto boxes to
+SA100 box 17. The outputs stay as Koinly has them. Line statuses that used to read "accountant to
 confirm" now read "Mark to decide".
+
+### Pounds: Bank of England daily rate
+
+Every pound figure that matches Koinly (tiles, downloads, SA108 and TR3 boxes, PDFs, the complete
+report, the accountant pack and the bridge mirror table) converts each row at the Bank of England
+daily spot rate, US dollar into sterling (series XUDLUSS), for the row's own date, then sums the
+pounds. A weekend or bank holiday takes the previous business day's rate (up to 7 days back). A
+row with no rate in that window is left out of the pounds and reported (days, row count and US
+dollars); it is never guessed. Dates used: Date Sold for capital gains rows (proceeds, cost and
+gain), Date for income and history rows and transfer fees.
+
+The rates are a file of `date,rate` lines (GBP per US$1, which is 1 divided by XUDLUSS). The desk
+setting `usd_gbp_rates_csv` in `desk-settings.json` names the file; with no setting, the bundled
+`config/rates/boe-xudluss-usd-gbp.csv` is used (BoE series XUDLUSS, 2024-04-02 to 2026-04-02,
+checked against a fresh BoE download on 2026-12-05). The source is cited in the file's header and
+on each output. The one-rate-per-year figure in `bridge-reference.json` stays only as a
+cross-check line. The "Koinly as signed off" comparison in the bridge page remains US dollars at
+that one indicative rate.
 
 ### Tax-year tiles for mirror years
 
 For 2024-25 and 2025-26, when the mirror pack is loaded, the five tiles on the tax year page
 show the Koinly-matching figures, labelled "Koinly-matching". They are the mirror figures in
-US dollars, shown in pounds at the rate in `bridge-reference.json` (indicative), with the dollar
-figure beneath. With no rate the tiles show dollars. Without a pack the tiles show the desk
+US dollars, shown in pounds at the Bank of England daily rate per row, with the dollar figure
+and the one-rate cross-check beneath. With no rates file the tiles show dollars. Without a pack the tiles show the desk
 engine as before, as they do for 2026-27 and every other period. Only the five tiles change:
 the chart, report downloads, "Mark as done" snapshots and exports still use the desk engine, and
 the tiles link to the bridge page.
 
 ### Downloads and the accountant pack for mirror years
 
-For a whole 2024-25 or 2025-26 tax year with the mirror pack and a rate loaded, these outputs
+For a whole 2024-25 or 2025-26 tax year with the mirror pack and the rates loaded, these outputs
 use the Koinly-matching figures and say "Koinly-matching (from Koinly exports), not the desk
 engine": the capital gains, income, other gains, gifts and expenses reports (CSV and XLSX), the
 HMRC summary PDF, the complete report (page, PDF and CSV), and in the accountant pack
@@ -160,7 +185,7 @@ HMRC summary PDF, the complete report (page, PDF and CSV), and in the accountant
 - SA108 boxes 13.1 to 13.5 come from the Koinly capital gains rows. A disposal is one sale
   time, asset and wallet, and its rows are netted before box 13.4 or 13.5. A capital-gains
   adjustment adds to box 13.4 if positive or 13.5 if negative; it does not change the count,
-  proceeds or costs. Box 54 records the one-rate conversion.
+  proceeds or costs. Box 54 records the daily-rate method.
 - Left blank, with the reason shown: boxes 13.7 and 13.8 (no Real Time Transaction data), 45
   and 47 (losses brought and carried forward are not in the exports), 53 (the exports do not
   say whether a value was estimated) and TR3 box 18 (the exports do not separate income

@@ -120,11 +120,13 @@ def figure_cells(
 def apply_koinly_matching(layout: MutableMapping[str, Any], matching: Mapping[str, Any]) -> None:
     """Show the Koinly-matching tiles in place of the desk engine's, on a copy of the cells only.
 
-    ``matching`` comes from ``bridge.koinly_matching_tiles``. Pounds are indicative, at its
-    rate; without a rate the dollar figure is shown. The snapshot figures are not touched.
+    ``matching`` comes from ``bridge.koinly_matching_tiles``. Pounds are converted per row at the
+    Bank of England daily rate; the one-rate figure is a cross-check beside the dollars. Without
+    a rates file the dollar figure is shown. The snapshot figures are not touched.
     """
     usd = matching["usd"]
     gbp = matching.get("gbp")
+    indicative = matching.get("indicative")
     cells = layout["figures"]
     for key, amount in usd.items():
         cell = cells[key]
@@ -132,24 +134,31 @@ def apply_koinly_matching(layout: MutableMapping[str, Any], matching: Mapping[st
         cell["value"] = money_label(shown) if gbp else _usd_label(amount)
         cell["tone"] = "neg" if shown < 0 else ""
         cell["usd"] = _usd_label(amount) if gbp else ""
+        if gbp and indicative:
+            cell["usd"] += f"; one-rate cross-check {money_label(indicative[key])}"
         cell["href"] = f"/reports/bridge?{layout['query']}"
     cells["disposal_costs"]["value"] = ""
     cells["costs"]["parts"] = []
     cells["gifts"].pop("count", None)
     layout["gift_rows"] = []
-    rate = matching.get("rate")
+    report = matching.get("rates_report") or {}
     where = (
-        f"US$ converted at \u00a3{rate} per US$1, indicative"
-        if rate
-        else "in US dollars, no rate loaded"
+        "US$ converted to pounds row by row at the Bank of England daily rate (XUDLUSS)"
+        if gbp
+        else "in US dollars, no rates file loaded"
     )
+    gaps = ""
+    if report.get("missing_rows"):
+        gaps += f" {report['missing_rows']} row(s) had no rate and are left out."
+    if report.get("undated"):
+        gaps += " Some Koinly changes after the export have no date and use the one-rate figure."
     layout["matching"] = {
         "title": f"Koinly-matching figures for {matching['label']}",
         "text": (
-            f"Taken from Koinly's own rows ({where}). They are not the desk engine's figures,"
-            " which are on the Reconcile with Koinly page. As in Koinly, capital gains includes"
-            " its other gains. The chart, the report downloads and Mark as done still use the"
-            " desk engine."
+            f"Taken from Koinly's own rows ({where}).{gaps} They are not the desk engine's"
+            " figures, which are on the Reconcile with Koinly page. As in Koinly, capital gains"
+            " includes its other gains. The chart, the report downloads and Mark as done still"
+            " use the desk engine."
         ),
     }
 

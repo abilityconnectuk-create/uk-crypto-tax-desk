@@ -72,6 +72,10 @@ def test_mirror_year_pack_uses_koinly_matching_figures(tmp_path: Path) -> None:
     (tmp_path / "bridge-reference.json").write_text(
         '{"2024-25": {"gbp_per_usd": "0.5"}}', encoding="utf-8"
     )
+    (tmp_path / "rates.csv").write_text("date,rate\n2024-05-01,0.5\n", encoding="utf-8")
+    (tmp_path / "desk-settings.json").write_text(
+        '{"usd_gbp_rates_csv": "rates.csv"}', encoding="utf-8"
+    )
     with zipfile.ZipFile(io.BytesIO(build_zip(desk, 2025))) as archive:
         readme = archive.read("README.txt").decode("utf-8")
         assert readme.startswith("Koinly-matching (from Koinly exports), not the desk engine.")

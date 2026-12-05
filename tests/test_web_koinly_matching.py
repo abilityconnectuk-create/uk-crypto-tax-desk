@@ -46,8 +46,9 @@ def _matching(gbp: bool) -> Dict[str, Any]:
         "label": "2024-25",
         "usd": usd,
         "gbp": {key: amount * rate for key, amount in usd.items()} if rate else None,
-        "rate": rate,
-        "rate_label": "0.5" if gbp else "",
+        "indicative": {key: amount * Decimal("0.4") for key, amount in usd.items()},
+        "rate": Decimal("0.4"),
+        "rates_report": {"missing_rows": 0, "undated": []},
         "adjustments": 0,
     }
 
@@ -66,8 +67,8 @@ def test_apply_koinly_matching_with_rate() -> None:
     assert cells["other_gains"]["tone"] == "neg"
     assert cells["capital_gains"]["tone"] == ""
 
-    assert cells["capital_gains"]["usd"] == "US$100.00"
-    assert cells["other_gains"]["usd"] == "-US$20.00"
+    assert cells["capital_gains"]["usd"] == "US$100.00; one-rate cross-check £40.00"
+    assert cells["other_gains"]["usd"] == "-US$20.00; one-rate cross-check -£8.00"
 
     assert cells["capital_gains"]["href"] == "/reports/bridge?tax_year=2025"
 
@@ -77,7 +78,7 @@ def test_apply_koinly_matching_with_rate() -> None:
     assert not layout["gift_rows"]
 
     assert layout["matching"]["title"] == "Koinly-matching figures for 2024-25"
-    assert "0.5" in layout["matching"]["text"]
+    assert "Bank of England daily rate" in layout["matching"]["text"]
 
 
 def test_apply_koinly_matching_without_rate() -> None:
@@ -105,7 +106,7 @@ def test_apply_koinly_matching_without_rate() -> None:
     assert not layout["gift_rows"]
 
     assert layout["matching"]["title"] == "Koinly-matching figures for 2024-25"
-    assert "no rate loaded" in layout["matching"]["text"]
+    assert "no rates file loaded" in layout["matching"]["text"]
 
 
 def test_koinly_matching_tiles_unsupported_year(tmp_path: Path) -> None:
@@ -130,9 +131,17 @@ def test_page_model_switches_only_mirror_years(tmp_path: Path) -> None:
     (tmp_path / "bridge-reference.json").write_text(
         '{"2024-25": {"gbp_per_usd": "0.5"}}', encoding="utf-8"
     )
+    (tmp_path / "rates.csv").write_text(
+        "date,rate\n2025-01-01,0.4\n2025-01-02,0.6\n", encoding="utf-8"
+    )
+    (tmp_path / "desk-settings.json").write_text(
+        '{"usd_gbp_rates_csv": "rates.csv"}', encoding="utf-8"
+    )
     found = koinly_matching_tiles(tmp_path, 2025)
     assert found is not None
     assert found["usd"]["capital_gains"] == Decimal("10")
     assert found["usd"]["costs"] == Decimal("3")
-    assert found["gbp"]["capital_gains"] == Decimal("5.0")
+    assert found["gbp"]["capital_gains"] == Decimal("6.0")
+    assert found["gbp"]["costs"] == Decimal("1.2")
+    assert found["indicative"]["capital_gains"] == Decimal("5.0")
     assert koinly_matching_tiles(tmp_path, 2027) is None

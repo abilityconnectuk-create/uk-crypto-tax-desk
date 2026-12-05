@@ -3,9 +3,10 @@
 """Koinly-matching outputs for 2024-25 and 2025-26: downloads, SA108 boxes and the pack.
 
 Every figure here comes from the Koinly export pack in ``koinly-mirror/<year label>`` plus
-``adjustments.json``. US dollars are converted to pounds at the one indicative rate in
-``bridge-reference.json``, the same basis as the Koinly-matching tax-year tiles. Nothing here
-changes a desk record. Without the pack or the rate, the desk engine is used as before.
+``adjustments.json``. Each row's US dollars are converted to pounds at the Bank of England
+daily rate (XUDLUSS) for that row's date, then summed, the same basis as the Koinly-matching
+tax-year tiles. The one-rate-per-year figure in ``bridge-reference.json`` is only a cross-check.
+Nothing here changes a desk record. Without the pack or a rates file, the desk engine is used.
 """
 
 from __future__ import annotations
@@ -14,10 +15,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from .boe_daily import DailyRates, load_rates
 from .koinly_mirror import (
     COST_TAGS,
     GIFT_TAGS,
     INCOME_TAGS,
+    adjustment_amount,
     dec,
     enabled,
     load_pack,
@@ -56,41 +59,55 @@ def mirror_data(root: Path, year: int) -> Optional[Dict[str, Any]]:
         return None
     label = year_label(year)
     pack = load_pack(root, label)
-    rate = reference_rate(root, label)
-    if pack is None or rate is None:
+    table, source = load_rates(root)
+    if pack is None or not table:
         return None
+    rate = reference_rate(root, label)
+
+    def fresh() -> DailyRates:
+        return DailyRates(table, rate)
+
     adjustments = list(pack["adjustments"])
-    tiles = mirror_tiles(pack["history"], pack["gains"], pack["income"], adjustments)
-    disposals = [_disposal(row, rate) for row in pack["gains"]]
+    args = (pack["history"], pack["gains"], pack["income"], adjustments)
+    tiles = mirror_tiles(*args)
+    totals = fresh()
+    tiles_gbp = mirror_tiles(*args, rates=totals)
+    daily = fresh()
     return {
         "label": label,
         "rate": rate,
-        "disposals": disposals,
-        "income": _income(pack, rate),
-        "other": [_other(row, rate) for row in pack["gains"] if _external(row)],
-        "gifts": _gifts(pack["history"], rate),
-        "costs": _costs(pack["history"], rate),
+        "rates_source": source,
+        "rates_report": totals.report(),
+        "disposals": [_disposal(row, daily) for row in pack["gains"]],
+        "income": _income(pack, daily),
+        "other": [_other(row, daily) for row in pack["gains"] if _external(row)],
+        "gifts": _gifts(pack["history"], daily),
+        "costs": _costs(pack["history"], daily),
         "adjustments": [
             {
                 "label": str(item.get("label") or ""),
                 "usd": dec(item.get("usd")),
-                "gbp": _gbp(dec(item.get("usd")) * rate),
+                "gbp": _gbp(adjustment_amount(item, fresh())),
                 "tiles": [str(key) for key in item.get("tiles") or ()],
                 "source": str(item.get("source") or ""),
             }
             for item in adjustments
         ],
-        "boxes": sa108_boxes(pack["gains"], adjustments, rate),
+        "boxes": sa108_boxes(pack["gains"], adjustments, fresh()),
         "tiles_usd": tiles,
+        "tiles_gbp": tiles_gbp,
+        "tiles_indicative": {key: value * rate for key, value in tiles.items()} if rate else None,
         "method": method_text(label, rate),
-        "notes": notes(label, rate, adjustments),
+        "notes": notes(label, adjustments, totals.report(), tiles, rate),
     }
 
 
 def sa108_boxes(
-    gains: Sequence[Mapping[str, str]], adjustments: Sequence[Mapping[str, Any]], rate: Decimal
+    gains: Sequence[Mapping[str, str]], adjustments: Sequence[Mapping[str, Any]], rates: DailyRates
 ) -> Dict[str, str]:
     """Boxes 13.1 to 13.5 from the Koinly capital gains rows, in pounds.
+
+    Each row is converted at the Bank of England rate for its sale date, then summed.
 
     A disposal is one sale time, asset and wallet; its Koinly rows are netted before box 13.4
     or 13.5. A net negative adjustment adds to losses and a positive one to gains. Proceeds,
@@ -105,25 +122,28 @@ def sa108_boxes(
             str(row.get("Asset") or ""),
             str(row.get("Wallet Name") or ""),
         )
-        groups[key] = groups.get(key, Decimal(0)) + dec(row.get("Gain / loss"))
-        proceeds += dec(row.get("Proceeds (USD)"))
-        costs += dec(row.get("Cost (USD)"))
-    gains_usd = sum((net for net in groups.values() if net > 0), Decimal(0))
-    losses_usd = sum((-net for net in groups.values() if net < 0), Decimal(0))
+        day = row.get("Date Sold")
+        groups[key] = groups.get(key, Decimal(0)) + rates.convert(
+            dec(row.get("Gain / loss")), str(day or "")
+        )
+        proceeds += rates.convert(dec(row.get("Proceeds (USD)")), str(day or ""))
+        costs += rates.convert(dec(row.get("Cost (USD)")), str(day or ""))
+    gains_gbp = sum((net for net in groups.values() if net > 0), Decimal(0))
+    losses_gbp = sum((-net for net in groups.values() if net < 0), Decimal(0))
     for item in adjustments:
         if "capital_gains" not in (item.get("tiles") or ()):
             continue
-        amount = dec(item.get("usd"))
+        amount = adjustment_amount(item, rates)
         if amount >= 0:
-            gains_usd += amount
+            gains_gbp += amount
         else:
-            losses_usd += -amount
+            losses_gbp += -amount
     return {
         "13.1": str(len(groups)),
-        "13.2": _gbp(proceeds * rate),
-        "13.3": _gbp(costs * rate),
-        "13.4": _gbp(gains_usd * rate),
-        "13.5": _gbp(losses_usd * rate),
+        "13.2": _gbp(proceeds),
+        "13.3": _gbp(costs),
+        "13.4": _gbp(gains_gbp),
+        "13.5": _gbp(losses_gbp),
     }
 
 
@@ -172,28 +192,50 @@ def summary(mirror: Mapping[str, Any]) -> Dict[str, str]:
 
 
 def tile_gbp(mirror: Mapping[str, Any], key: str) -> str:
-    """A tile total in pounds, from the Koinly US dollars before rounding, as on the tile."""
-    return _gbp(mirror["tiles_usd"][key] * mirror["rate"])
+    """A tile total in pounds: each row at its own daily rate, summed before rounding."""
+    return _gbp(mirror["tiles_gbp"][key])
 
 
 def income_total(mirror: Mapping[str, Any]) -> str:
     return tile_gbp(mirror, "income")
 
 
-def method_text(label: str, rate: Decimal) -> str:
+def method_text(label: str, rate: Optional[Decimal]) -> str:
+    check = f" The one-rate figure of \u00a3{rate} per US$1 is a cross-check only." if rate else ""
     return (
-        f"{LABEL}. Koinly's US dollar figures for {label}, converted to pounds at one"
-        f" indicative rate of \u00a3{rate} per US$1 for the year. This is not the Bank of"
-        " England daily rate on each transaction date that the desk engine uses."
+        f"{LABEL}. Koinly's US dollar figures for {label}, converted row by row to pounds at"
+        " the Bank of England daily spot rate (XUDLUSS) for each row's date, using the previous"
+        f" business day on weekends and bank holidays.{check}"
     )
 
 
-def notes(label: str, rate: Decimal, adjustments: Sequence[Mapping[str, Any]]) -> List[str]:
+def notes(
+    label: str,
+    adjustments: Sequence[Mapping[str, Any]],
+    report: Mapping[str, Any],
+    usd: Mapping[str, Decimal],
+    indicative_rate: Optional[Decimal],
+) -> List[str]:
     lines = [
         f"{LABEL}.",
-        f"Koinly US$ converted at \u00a3{rate} per US$1 for {label}, indicative.",
+        f"Koinly US$ converted row by row at the Bank of England daily rate, {label}.",
         "As in Koinly, capital gains include its external (other) gains.",
     ]
+    if indicative_rate:
+        parts = ", ".join(
+            f"{key.replace('_', ' ')} {_gbp(usd[key] * indicative_rate)}" for key in usd
+        )
+        lines.append(f"Cross-check at one rate of \u00a3{indicative_rate} per US$1: {parts}.")
+    if report["missing_rows"]:
+        lines.append(
+            f"{report['missing_rows']} row(s) had no rate and are left out: "
+            + ", ".join(report["missing_days"])
+            + "."
+        )
+    if report["undated"]:
+        lines.append(
+            "No date, so the one-rate figure is used for: " + "; ".join(report["undated"]) + "."
+        )
     if adjustments:
         lines.append(
             "Includes changes made in Koinly after the export, from adjustments.json: "
@@ -331,7 +373,7 @@ def hmrc_lines(mirror: Mapping[str, Any], banner: Sequence[str]) -> List[str]:
     return lines
 
 
-def _disposal(row: Mapping[str, str], rate: Decimal) -> Dict[str, str]:
+def _disposal(row: Mapping[str, str], rates: DailyRates) -> Dict[str, str]:
     proceeds = dec(row.get("Proceeds (USD)"))
     cost = dec(row.get("Cost (USD)"))
     gain = dec(row.get("Gain / loss"))
@@ -342,10 +384,10 @@ def _disposal(row: Mapping[str, str], rate: Decimal) -> Dict[str, str]:
         "date": sold[:10],
         "asset": str(row.get("Asset") or ""),
         "quantity": str(row.get("Amount") or ""),
-        "proceeds": _gbp(proceeds * rate),
-        "cost": _gbp(cost * rate),
+        "proceeds": _gbp(rates.convert(proceeds, sold)),
+        "cost": _gbp(rates.convert(cost, sold)),
         "fees": "0.00",
-        "gain": _gbp(gain * rate),
+        "gain": _gbp(rates.convert(gain, sold)),
         "proceeds_usd": _plain(proceeds),
         "cost_usd": _plain(cost),
         "gain_usd": _plain(gain),
@@ -357,7 +399,7 @@ def _disposal(row: Mapping[str, str], rate: Decimal) -> Dict[str, str]:
     }
 
 
-def _income(pack: Mapping[str, Any], rate: Decimal) -> List[Dict[str, str]]:
+def _income(pack: Mapping[str, Any], rates: DailyRates) -> List[Dict[str, str]]:
     rows: List[Dict[str, str]] = []
     if pack["income"] is not None:
         for row in pack["income"]:
@@ -367,7 +409,7 @@ def _income(pack: Mapping[str, Any], rate: Decimal) -> List[Dict[str, str]]:
                     "date": str(row.get("Date") or ""),
                     "asset": str(row.get("Asset") or ""),
                     "category": str(row.get("Type") or ""),
-                    "amount": _gbp(value * rate),
+                    "amount": _gbp(rates.convert(value, str(row.get("Date") or ""))),
                     "amount_usd": _plain(value),
                     "description": str(row.get("Description") or ""),
                     "wallet": str(row.get("Wallet Name") or ""),
@@ -384,7 +426,7 @@ def _income(pack: Mapping[str, Any], rate: Decimal) -> List[Dict[str, str]]:
                 "date": str(row.get("Date") or ""),
                 "asset": str(row.get("Received Currency") or ""),
                 "category": tag,
-                "amount": _gbp(value * rate),
+                "amount": _gbp(rates.convert(value, str(row.get("Date") or ""))),
                 "amount_usd": _plain(value),
                 "description": str(row.get("Description") or ""),
                 "wallet": str(row.get("Receiving Wallet") or ""),
@@ -397,16 +439,16 @@ def _external(row: Mapping[str, str]) -> bool:
     return "external gain" in str(row.get("Notes") or "").casefold()
 
 
-def _other(row: Mapping[str, str], rate: Decimal) -> Dict[str, str]:
+def _other(row: Mapping[str, str], rates: DailyRates) -> Dict[str, str]:
     return {
         "date": str(row.get("Date Sold") or ""),
         "asset": str(row.get("Asset") or ""),
         "kind": "Koinly external gain",
-        "amount": _gbp(dec(row.get("Gain / loss")) * rate),
+        "amount": _gbp(rates.convert(dec(row.get("Gain / loss")), str(row.get("Date Sold") or ""))),
     }
 
 
-def _gifts(history: Sequence[Mapping[str, str]], rate: Decimal) -> List[List[str]]:
+def _gifts(history: Sequence[Mapping[str, str]], rates: DailyRates) -> List[List[str]]:
     rows = []
     for row in history:
         tag = str(row.get("Tag") or "").strip()
@@ -418,7 +460,7 @@ def _gifts(history: Sequence[Mapping[str, str]], rate: Decimal) -> List[List[str
                 str(row.get("Date") or ""),
                 str(row.get("Sent Currency") or ""),
                 tag.casefold(),
-                _gbp(value * rate),
+                _gbp(rates.convert(value, str(row.get("Date") or ""))),
                 _plain(value),
                 str(row.get("Sending Wallet") or ""),
                 str(row.get("Description") or ""),
@@ -427,7 +469,7 @@ def _gifts(history: Sequence[Mapping[str, str]], rate: Decimal) -> List[List[str
     return rows
 
 
-def _costs(history: Sequence[Mapping[str, str]], rate: Decimal) -> List[List[str]]:
+def _costs(history: Sequence[Mapping[str, str]], rates: DailyRates) -> List[List[str]]:
     rows = []
     for row in history:
         tag = str(row.get("Tag") or "").strip()
@@ -439,7 +481,7 @@ def _costs(history: Sequence[Mapping[str, str]], rate: Decimal) -> List[List[str
                     str(row.get("Date") or ""),
                     str(row.get("Sent Currency") or ""),
                     wallet,
-                    _gbp(value * rate),
+                    _gbp(rates.convert(value, str(row.get("Date") or ""))),
                     _plain(value),
                     tag,
                 ]
@@ -452,7 +494,7 @@ def _costs(history: Sequence[Mapping[str, str]], rate: Decimal) -> List[List[str
                         str(row.get("Date") or ""),
                         str(row.get("Fee Currency") or ""),
                         wallet,
-                        _gbp(fee * rate),
+                        _gbp(rates.convert(fee, str(row.get("Date") or ""))),
                         _plain(fee),
                         "Fee on a transfer",
                     ]

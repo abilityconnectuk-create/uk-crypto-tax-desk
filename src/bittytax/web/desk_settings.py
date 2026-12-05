@@ -407,6 +407,16 @@ def usd_gbp_on_or_before(
     return None, ""
 
 
+def rates_file_path(root: Path, text: str) -> Path:
+    """The USD to GBP rates file named in the settings, relative to the data folder."""
+    return _rates_path(root, text)
+
+
+def read_rates_file(path: Path) -> Dict[str, Decimal]:
+    """GBP per USD by date from a local rates file. Raises DeskError when it cannot be read."""
+    return _csv_rates(path)
+
+
 def _rates_path(root: Path, text: str) -> Path:
     path = Path(text).expanduser()
     return path if path.is_absolute() else root / path

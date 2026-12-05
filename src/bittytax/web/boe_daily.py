@@ -1,0 +1,93 @@
+# -*- coding: utf-8 -*-
+# Fork of BittyTax (AGPL-3.0). See LICENSE.
+"""Bank of England daily USD to GBP rates for the Koinly-matching outputs.
+
+The series is the Bank of England XUDLUSS spot rate. The rates file holds GBP per USD, one
+line per day, with weekends and bank holidays carrying the previous business day. The desk
+setting ``usd_gbp_rates_csv`` names the file; without it the copy in ``config/rates`` is used.
+A day with no rate within the seven days back is reported and is never guessed.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from .desk_settings import load_settings, rates_file_path, read_rates_file
+from .errors import DeskError
+from .rules import config_root
+
+RATES_FILE = "boe-xudluss-usd-gbp.csv"
+SOURCE = (
+    "Bank of England XUDLUSS, spot exchange rate US dollar into sterling, daily "
+    "(https://www.bankofengland.co.uk/boeapps/database/), GBP per US$1 = 1 / XUDLUSS"
+)
+LOOKBACK_DAYS = 7
+
+
+class DailyRates:
+    """Converts a US dollar amount to pounds at the rate for its own date.
+
+    ``indicative`` is the one-rate-per-year figure kept as a cross-check, and is used only for
+    an amount that has no date. Every day with no rate and every undated amount is recorded.
+    """
+
+    def __init__(self, rates: Dict[str, Decimal], indicative: Optional[Decimal] = None) -> None:
+        self.rates = rates
+        self.indicative = indicative
+        self.missing: List[Tuple[str, Decimal]] = []
+        self.undated: List[Tuple[str, Decimal]] = []
+
+    def rate_on(self, day: str) -> Optional[Decimal]:
+        """The rate on the day, or on the nearest earlier business day within seven days back."""
+        text = str(day or "").strip()[:10]
+        try:
+            start = date.fromisoformat(text)
+        except ValueError:
+            return None
+        for offset in range(LOOKBACK_DAYS + 1):
+            found = self.rates.get((start - timedelta(days=offset)).isoformat())
+            if found is not None:
+                return found
+        return None
+
+    def convert(self, usd: Decimal, day: str) -> Decimal:
+        """Pounds for the amount on that day. With no rate it is zero and is recorded."""
+        if usd == 0:
+            return Decimal(0)
+        rate = self.rate_on(day)
+        if rate is None:
+            self.missing.append((str(day or "")[:10], usd))
+            return Decimal(0)
+        return usd * rate
+
+    def convert_undated(self, label: str, usd: Decimal) -> Decimal:
+        """Pounds for an amount with no date, at the indicative rate, and recorded."""
+        self.undated.append((label, usd))
+        return usd * self.indicative if self.indicative is not None else Decimal(0)
+
+    def report(self) -> Dict[str, object]:
+        """What could not be converted at a daily rate."""
+        return {
+            "missing_days": sorted({day for day, _usd in self.missing}),
+            "missing_rows": len(self.missing),
+            "missing_usd": sum((usd for _day, usd in self.missing), Decimal(0)),
+            "undated": [label for label, _usd in self.undated],
+        }
+
+
+def load_rates(root: Path) -> Tuple[Dict[str, Decimal], str]:
+    """The daily rates and the path they came from. Empty when no file can be read."""
+    text = str(load_settings(root).get("usd_gbp_rates_csv") or "")
+    candidates = [rates_file_path(root, text)] if text else []
+    candidates.append(config_root() / "rates" / RATES_FILE)
+    for path in candidates:
+        try:
+            rates = read_rates_file(path)
+        except DeskError:
+            continue
+        if rates:
+            return rates, str(path)
+    return {}, ""

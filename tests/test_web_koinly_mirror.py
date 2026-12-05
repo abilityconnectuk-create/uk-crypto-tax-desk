@@ -42,8 +42,12 @@ def _pack(root: Path, label: str = "2025-26") -> Path:
     _write(
         folder,
         "koinly_capital_gains_report.csv",
-        "Gain / loss,Notes",
-        ['"1,000",', '"2,000",External gain', "500,"],
+        "Date Sold,Gain / loss,Notes",
+        [
+            '2025-06-02 10:00,"1,000",',
+            '2025-06-03 10:00,"2,000",External gain',
+            "2025-06-04 10:00,500,",
+        ],
     )
     return folder
 
@@ -103,14 +107,24 @@ def test_bad_adjustments(tmp_path: Path) -> None:
 
 def test_gap_and_pounds(tmp_path: Path) -> None:
     _pack(tmp_path)
+    (tmp_path / "rates.csv").write_text(
+        "date,rate\n2025-05-30,0.8\n2025-06-03,0.5\n", encoding="utf-8"
+    )
+    (tmp_path / "desk-settings.json").write_text(
+        json.dumps({"usd_gbp_rates_csv": "rates.csv"}), encoding="utf-8"
+    )
     signed: Dict[str, Any] = {"capital_gains": "3490"}
     view = km.mirror_view(tmp_path, 2025, "2025-26", signed, Decimal("0.8"))
     row = next(item for item in view["rows"] if item["key"] == "capital_gains")
     assert row["gap_usd"] == "-US$10.00"
-    assert row["mirror_gbp"] == "\u00a32,800.00"
+    # 2 June (800) takes Friday 30 May, 3 June (1,000) has a rate, 4 June (250) carries 3 June.
+    assert row["mirror_gbp"] == "\u00a32,050.00"
+    assert row["indicative_gbp"] == "\u00a32,800.00"
     assert row["gap_gbp"] == "-\u00a38.00"
+    # The made-up history rows have no date, so they are reported and left out of the pounds.
+    assert "have no rate and are left out" in view["rates"]["gaps"]
     plain = km.mirror_view(tmp_path, 2025, "2025-26", signed, None)
-    assert plain["rows"][0]["mirror_gbp"] == ""
+    assert plain["rows"][0]["indicative_gbp"] == ""
 
 
 def test_missing_pack(tmp_path: Path) -> None:

@@ -18,6 +18,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from .boe_daily import SOURCE, DailyRates, load_rates
+
 MIRROR_YEARS = (2025, 2026)
 MIRROR_DIR = "koinly-mirror"
 ADJUSTMENTS = "adjustments.json"
@@ -67,25 +69,35 @@ def mirror_tiles(
     gains: Sequence[Mapping[str, str]],
     income: Optional[Sequence[Mapping[str, str]]],
     adjustments: Sequence[Mapping[str, Any]] = (),
+    rates: Optional[DailyRates] = None,
 ) -> Dict[str, Decimal]:
-    """The five Koinly tiles in US dollars, as Koinly shows them.
+    """The five Koinly tiles, as Koinly shows them.
 
     Capital gains is the gain total of the capital gains report, which includes the Koinly
     "External gain" rows when its "treat other gains as capital gains" setting is on; other
     gains are those rows on their own. Costs are rows tagged Cost or Other fee plus fees on
     transfers. Gifts are rows tagged Gift, Donation, Lost or Stolen.
+
+    In US dollars by default. With ``rates``, each row is converted to pounds at the Bank of
+    England rate for its own date (sale date for the capital gains report) and then summed.
     """
+
+    def cv(value: Decimal, day: Any) -> Decimal:
+        return value if rates is None else rates.convert(value, str(day or ""))
+
     tiles = {key: Decimal(0) for key in TILE_KEYS}
     for row in gains:
-        gain = _dec(row.get("Gain / loss"))
+        gain = cv(_dec(row.get("Gain / loss")), row.get("Date Sold"))
         tiles["capital_gains"] += gain
         if "external gain" in str(row.get("Notes") or "").casefold():
             tiles["other_gains"] += gain
     if income is not None:
-        tiles["income"] = sum((_dec(row.get("Value (USD)")) for row in income), Decimal(0))
+        tiles["income"] = sum(
+            (cv(_dec(row.get("Value (USD)")), row.get("Date")) for row in income), Decimal(0)
+        )
     for row in history:
         tag = str(row.get("Tag") or "").strip().casefold()
-        value = _dec(row.get("Net Value (USD)"))
+        value = cv(_dec(row.get("Net Value (USD)")), row.get("Date"))
         if income is None and tag in INCOME_TAGS:
             tiles["income"] += value
         if tag in COST_TAGS:
@@ -93,13 +105,33 @@ def mirror_tiles(
         if tag in GIFT_TAGS:
             tiles["gifts"] += value
         if str(row.get("Type") or "").strip().casefold() == "transfer":
-            tiles["costs"] += _dec(row.get("Fee Value (USD)"))
+            tiles["costs"] += cv(_dec(row.get("Fee Value (USD)")), row.get("Date"))
     for item in adjustments:
-        amount = _dec(item.get("usd"))
+        amount = adjustment_amount(item, rates)
         for key in item.get("tiles") or ():
             if key in tiles:
                 tiles[key] += amount
     return tiles
+
+
+def adjustment_amount(item: Mapping[str, Any], rates: Optional[DailyRates] = None) -> Decimal:
+    """One adjustment, in US dollars or (with ``rates``) pounds.
+
+    An adjustment may list its own dated amounts in ``rows`` (each ``date`` and ``usd``), or
+    carry one ``date``. With neither, it has no date and takes the indicative rate; that is
+    recorded so the output can say so.
+    """
+    if rates is None:
+        return _dec(item.get("usd"))
+    dated = [row for row in item.get("rows") or () if isinstance(row, dict)]
+    if dated:
+        return sum(
+            (rates.convert(_dec(row.get("usd")), str(row.get("date") or "")) for row in dated),
+            Decimal(0),
+        )
+    if item.get("date"):
+        return rates.convert(_dec(item.get("usd")), str(item.get("date")))
+    return rates.convert_undated(str(item.get("label") or ""), _dec(item.get("usd")))
 
 
 def load_adjustments(folder: Path) -> Tuple[List[Dict[str, Any]], str]:
@@ -147,18 +179,31 @@ def reference_rate(root: Path, label: str) -> Optional[Decimal]:
 
 
 def mirror_values(root: Path, year: int, label: str) -> Optional[Dict[str, Any]]:
-    """The mirror tiles in US dollars, or None when the mirror is off or its pack is missing.
+    """The mirror tiles in US dollars and pounds, or None when it is off or the pack is missing.
 
-    The result holds ``tiles`` (the five tiles), ``adjustments``, ``problem`` (a note when
-    ``adjustments.json`` could not be read) and ``counts`` (rows read from each report).
+    The result holds ``tiles`` (US dollars), ``gbp`` (pounds at the Bank of England daily rate
+    per row, or None without a rates file), ``indicative`` (US dollars at the one yearly rate,
+    a cross-check), ``rate`` (that yearly rate), ``rates_report`` (days with no rate and
+    undated adjustments), ``rates_source``, ``adjustments``, ``problem`` and ``counts``.
     """
     if not enabled(year):
         return None
     pack = load_pack(root, label)
     if pack is None:
         return None
+    args = (pack["history"], pack["gains"], pack["income"], pack["adjustments"])
+    usd = mirror_tiles(*args)
+    rate = reference_rate(root, label)
+    table, source = load_rates(root)
+    daily = DailyRates(table, rate) if table else None
+    gbp = mirror_tiles(*args, rates=daily) if daily else None
     return {
-        "tiles": mirror_tiles(pack["history"], pack["gains"], pack["income"], pack["adjustments"]),
+        "tiles": usd,
+        "gbp": gbp,
+        "indicative": {key: value * rate for key, value in usd.items()} if rate else None,
+        "rate": rate,
+        "rates_report": daily.report() if daily else None,
+        "rates_source": source,
         "adjustments": pack["adjustments"],
         "problem": pack["problem"],
         "counts": {"history": len(pack["history"]), "gains": len(pack["gains"])},
@@ -168,7 +213,11 @@ def mirror_values(root: Path, year: int, label: str) -> Optional[Dict[str, Any]]
 def mirror_view(
     root: Path, year: int, label: str, koinly_usd: Mapping[str, Any], rate: Optional[Decimal]
 ) -> Dict[str, Any]:
-    """The mirror beside the Koinly tiles as signed off, in US dollars and indicative pounds."""
+    """The mirror beside the Koinly tiles as signed off.
+
+    Pounds are at the Bank of England daily rate per row. The indicative pounds (one rate for
+    the year) are a cross-check, and the gap to the signed-off figure is in indicative pounds.
+    """
     if not enabled(year):
         return {"enabled": False}
     values = mirror_values(root, year, label)
@@ -191,7 +240,8 @@ def mirror_view(
                 "mirror_usd": _money(tiles[key], "US$"),
                 "koinly_usd": _money(signed, "US$"),
                 "gap_usd": _money(gap, "US$"),
-                "mirror_gbp": _money(tiles[key] * rate, "\u00a3") if rate else "",
+                "mirror_gbp": _money(values["gbp"][key], "\u00a3") if values["gbp"] else "",
+                "indicative_gbp": _money(tiles[key] * rate, "\u00a3") if rate else "",
                 "gap_gbp": _money(gap * rate, "\u00a3") if rate and gap is not None else "",
             }
         )
@@ -201,6 +251,7 @@ def mirror_view(
         "why": values["problem"],
         "rows": rows,
         "counts": values["counts"],
+        "rates": _rates_view(values),
         "adjustments": [
             {
                 "label": str(item.get("label") or ""),
@@ -211,6 +262,23 @@ def mirror_view(
             for item in values["adjustments"]
         ],
     }
+
+
+def _rates_view(values: Mapping[str, Any]) -> Dict[str, Any]:
+    report = values["rates_report"]
+    if report is None:
+        return {"source": "", "text": "No Bank of England rates file could be read.", "gaps": ""}
+    gaps = []
+    if report["missing_rows"]:
+        gaps.append(
+            f"{report['missing_rows']} row(s) have no rate and are left out"
+            f" ({_money(report['missing_usd'], 'US$')}); days: " + ", ".join(report["missing_days"])
+        )
+    if report["undated"]:
+        gaps.append(
+            "No date, so the indicative rate is used: " + "; ".join(report["undated"]) + "."
+        )
+    return {"source": values["rates_source"], "text": SOURCE, "gaps": " ".join(gaps)}
 
 
 def _cells(line: str) -> List[str]:
