@@ -40,6 +40,7 @@ from .import_inspect import (
     store_prints,
 )
 from .rules import defi_tags
+from .search_terms import matches as search_matches
 from .tx_store import apply_bundle, bundle, koinly_facts, row_extra, update_meta
 
 PAGE_SIZE = 50
@@ -819,7 +820,7 @@ def _matches(row: Mapping[str, Any], chosen: Mapping[str, str]) -> bool:
         not chosen["wallet"] or row["wallet"] == chosen["wallet"],
         not chosen["kind"] or row["type"] == chosen["kind"],
         _status_ok(str(row["status"]), chosen["status"]),
-        not query or query in haystack or query in str(row["id"]).casefold(),
+        not query or search_matches(haystack, query) or query in str(row["id"]).casefold(),
         not tag or tag in note or tag == str(row["status"]).casefold(),
         not extra or extra in haystack,
     )
