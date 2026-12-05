@@ -61,6 +61,7 @@ from .identity import LOOPBACK, actor_for, trusted_tailscale_user
 from .import_inspect import find_problem, load_problems
 from .koinly_check import store_uploads
 from .koinly_reconcile import save_tolerance
+from .koinly_reports import mirror_data, switch_report, switch_sa108
 from .losses import for_year, save_claim, save_opening, schedule
 from .matching import apply_auto_matches, decide, match_view, save_settings
 from .pack import pack_context, pack_lines, render_pdf
@@ -674,22 +675,27 @@ def _handler_for(  # pylint: disable=too-many-statements
             )
             health_total = desk.health_count(year) if report else 0
             ready = bool(report and report.get("integrity_ok") and health_total == 0)
+            sa108 = (
+                sa108_view(
+                    report,
+                    year,
+                    for_year(desk, year),
+                    rows=desk.all_rows(),
+                    claim_codes=claim_codes(desk.root),
+                )
+                if report
+                else None
+            )
+            mirror = mirror_data(desk.root, year) if report else None
+            if report and mirror is not None:
+                report = switch_report(report, mirror)
+                switch_sa108(sa108, mirror)
             self._page(
                 "report.html",
                 "Tax reports",
                 section="report",
                 report=report,
-                sa108=(
-                    sa108_view(
-                        report,
-                        year,
-                        for_year(desk, year),
-                        rows=desk.all_rows(),
-                        claim_codes=claim_codes(desk.root),
-                    )
-                    if report
-                    else None
-                ),
+                sa108=sa108,
                 years=supported_years(),
                 tax_year=year,
                 year_label=label,

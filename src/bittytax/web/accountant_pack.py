@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 from .allocation_desk import claim_codes
 from .errors import DeskError
 from .events import read_events
-from .koinly_reports import LABEL, apply_boxes, income_total, mirror_data, summary
+from .koinly_reports import LABEL, apply_boxes, mirror_data, switch_report
 from .losses import for_year
 from .pack import pack_context, pack_lines
 from .pack_sections import cover_text, extra_files
@@ -88,10 +88,7 @@ def build_zip(desk: Any, tax_year: int) -> bytes:
     readme = _README
     mirror = mirror_data(desk.root, tax_year)
     if mirror is not None:
-        report = dict(context["report"])
-        report["summary"] = summary(mirror)
-        report["disposals"] = list(mirror["disposals"])
-        report["income"] = {"amount": income_total(mirror), "rows": list(mirror["income"])}
+        report = switch_report(context["report"], mirror)
         sa108 = sa108_view(
             report,
             tax_year,

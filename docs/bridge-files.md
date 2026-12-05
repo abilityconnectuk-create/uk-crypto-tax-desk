@@ -220,5 +220,21 @@ HMRC summary PDF, the complete report (page, PDF and CSV), and in the accountant
 - Still the desk engine, and marked so: holdings, highest balance, buy and sell, ledger
   balance, transactions and balances per wallet, plus the pack's method statement, disposal
   schedule, pool snapshots, income schedule, reconciliation, missing-cost, known-gaps, ledgers
-  and health files. The tax report page, the printable pack, the Koinly comparison, Ready to
-  file, the enquiry bundle and "Mark as done" also stay on the desk engine.
+  and health files, the chart, the Koinly comparison and the enquiry bundle.
+
+### Tax report, Ready to file and Mark as done for mirror years
+
+Mark decided on 5 Dec 2026 (09:01 UK): "Yes, switch the on-screen report, ready-to-file
+checklist and Mark as done to the Koinly-matching figures too." For 2024-25 and 2025-26 with the
+mirror pack and rates loaded:
+
+- The tax report page (`/report`) and the printable pack (`/report/pack`, PDF) show the
+  Koinly-matching summary, SA108 boxes, disposals and income, with the same label and notes as
+  the downloads. The tax estimate and rate split are not shown on this basis (the Koinly exports
+  have none); the section 104 pools stay on the desk engine and are marked so.
+- Ready to file compares the Koinly-matching SA108 boxes with any uploaded Koinly report and
+  shows the label, boxes 13.1 to 13.5 and TR3 box 17. Row checks (missing cost, transfers,
+  tags) still read the desk records.
+- Mark as done saves the five Koinly-matching tile totals in the snapshot.
+
+2026-27 and later stay on the desk engine.

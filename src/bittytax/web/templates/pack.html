@@ -2,6 +2,12 @@
 {% block body %}
     <h1>Report pack {{ report.label }}</h1>
     <p class="lede">Summary, SA108 figures, disposals, income, the transaction list, and the data-health warnings for this year. This is the calculator's output. It is not tax advice.</p>
+    {% if report.koinly_matching %}
+        <p class="banner">{{ report.koinly_matching.label }}.</p>
+        <ul>
+            {% for note in report.koinly_matching.notes %}<li>{{ note }}</li>{% endfor %}
+        </ul>
+    {% endif %}
     {% if pdf_note %}
         <p class="warn">{{ pdf_note }}</p>
     {% endif %}

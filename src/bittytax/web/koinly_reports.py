@@ -194,6 +194,43 @@ def summary(mirror: Mapping[str, Any]) -> Dict[str, str]:
     }
 
 
+def figures(mirror: Mapping[str, Any]) -> Dict[str, str]:
+    """The five tile totals in pounds, the figures Mark as done stores for a mirror year."""
+    return {key: tile_gbp(mirror, key) for key in mirror["tiles_gbp"]}
+
+
+def switch_report(report: Mapping[str, Any], mirror: Mapping[str, Any]) -> Dict[str, Any]:
+    """A copy of a desk report with the Koinly-matching capital gains and income in it.
+
+    The summary, disposals and income come from the Koinly exports. The tax estimate and the
+    rate split are not on this basis, so they are left out; pools, holdings and messages stay
+    as the desk engine has them and are marked so on the page.
+    """
+    copy = dict(report)
+    shown = dict(report.get("summary") or {})
+    shown.update(summary(mirror))
+    shown.update(
+        gain=tile_gbp(mirror, "capital_gains"),
+        split_date="",
+        split_date_label="",
+        gain_before="",
+        gain_after="",
+    )
+    copy["summary"] = shown
+    copy["disposals"] = list(mirror["disposals"])
+    copy["income"] = {"amount": income_total(mirror), "rows": list(mirror["income"])}
+    copy["estimate"] = {}
+    copy["koinly_matching"] = {"label": LABEL, "notes": list(mirror["notes"]), "engine": ENGINE}
+    return copy
+
+
+def switch_sa108(view: Optional[Dict[str, Any]], mirror: Mapping[str, Any]) -> None:
+    """Koinly-matching SA108 boxes in place; the desk engine's rate split is dropped."""
+    apply_boxes(view, mirror)
+    if view:
+        view["split"] = None
+
+
 def tile_gbp(mirror: Mapping[str, Any], key: str) -> str:
     """A tile total in pounds: each row at its own daily rate, summed before rounding."""
     return _gbp(mirror["tiles_gbp"][key])

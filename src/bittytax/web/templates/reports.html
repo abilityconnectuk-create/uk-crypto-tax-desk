@@ -321,6 +321,7 @@
                 <input type="hidden" name="end" value="{{ view.period.end }}">
                 <button type="submit" class="btn ghost">{{ ui.icon("tick") }}Mark as done</button>
             </form>
+            {% if view.basis %}<p class="fine">Mark as done saves the {{ view.basis }} figures.</p>{% endif %}
         </div>
         <details class="ty-card ty-tools">
             <summary class="ty-check-row">

@@ -13,6 +13,9 @@ from ..config import config
 from .bridge import koinly_matching_tiles
 from .errors import DeskError
 from .filing import readiness
+from .koinly_reports import LABEL
+from .koinly_reports import figures as mirror_figures
+from .koinly_reports import mirror_data
 from .report_files import (
     bundle_figures,
     catalogue,
@@ -95,6 +98,9 @@ def page_model(
     year = int(period["year"])
     bundle = load_bundle(desk, start, end, year)
     figures = bundle_figures(bundle)
+    mirror = mirror_data(desk.root, year) if period["kind"] == "tax" else None
+    if mirror is not None:
+        figures = mirror_figures(mirror)
     months = gains_by_month(bundle)
     shots = snapshots(desk.root)
     latest = _latest(shots, period)
@@ -117,6 +123,7 @@ def page_model(
         ),
         "checklist": checklist,
         "figures": figures,
+        "basis": LABEL if mirror is not None else "",
         "tile_costs": tile_costs(bundle),
         "tile_gifts": tile_gifts(bundle),
         "months": [

@@ -13,6 +13,12 @@
                 <span class="status {{ view.status_class }}">{{ view.status }}</span>
             </p>
             <p>{{ view.summary }}</p>
+            {% if view.basis %}
+                <p class="banner">
+                    {{ view.basis }}. SA108 boxes 13.1 to 13.5:
+                    {% for box, value in view.sa108.items() %}{{ box }} {{ value }}{% if not loop.last %}; {% endif %}{% endfor %}. TR3 box 17: {{ view.box_17 }}.
+                </p>
+            {% endif %}
         </div>
         {% if not printable %}
             <div class="actions">

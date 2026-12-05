@@ -24,6 +24,7 @@ from .exchange_csv import open_gaps
 from .income_schedule import build_schedule
 from .koinly_check import load_uploads
 from .koinly_reconcile import koinly_metrics
+from .koinly_reports import LABEL, income_total, mirror_data, switch_sa108
 from .losses import schedule
 from .matching import match_view, needs_tag, out_and_back_pairs, paired_ids
 from .missing_cost_report import build_report, in_window
@@ -107,6 +108,9 @@ def readiness(
     sa108 = load_sa108(year)
     suggested, unmatched, dates = _transfer_inputs(desk, year)
     boxes, income, koinly = _koinly_inputs(desk, report, rows, year, loss_rows)
+    mirror = mirror_data(desk.root, year)
+    if mirror is not None:
+        boxes = _mirror_boxes(boxes, mirror)
     found: List[Dict[str, str]] = []
     found.extend(missing_items(_missing_rows(report), year))
     found.extend(transfer_items(suggested, unmatched, year, dates))
@@ -121,9 +125,22 @@ def readiness(
     found.extend(decision_items(negligible_claims(desk.root), _lots(desk), year))
     found.extend(accepted_gap_items(_spec_boxes(sa108), gaps(desk.root), year))
     found.extend(transaction_warning_items(desk, year))
-    found.extend(report_difference_items(desk, year, band, report))
+    found.extend(report_difference_items(desk, year, band, report, mirror is not None))
     _progress(desk, "Finishing the checklist", 95)
-    return summarise(found, year, band)
+    result = summarise(found, year, band)
+    if mirror is not None:
+        result["basis"] = LABEL
+        result["sa108"] = {box: mirror["boxes"][box] for box in mirror["boxes"]}
+        result["box_17"] = income_total(mirror)
+    return result
+
+
+def _mirror_boxes(
+    boxes: Sequence[Mapping[str, Any]], mirror: Mapping[str, Any]
+) -> List[Mapping[str, Any]]:
+    view: Dict[str, Any] = {"boxes": [dict(box) for box in boxes]}
+    switch_sa108(view, mirror)
+    return list(view["boxes"])
 
 
 def _progress(desk: Any, message: str, percent: Optional[int] = None) -> None:
@@ -133,14 +150,18 @@ def _progress(desk: Any, message: str, percent: Optional[int] = None) -> None:
 
 
 def report_difference_items(
-    desk: Any, year: int, threshold: Decimal, report: Optional[Mapping[str, Any]] = None
+    desk: Any,
+    year: int,
+    threshold: Decimal,
+    report: Optional[Mapping[str, Any]] = None,
+    koinly_matching: bool = False,
 ) -> List[Dict[str, str]]:
     """Koinly report rows that are neither explained nor accepted."""
     from .koinly_compare import (  # pylint: disable=import-outside-toplevel
         has_imports,
         open_differences,
     )
-    from .report_files import load_bundle  # pylint: disable=import-outside-toplevel
+    from .report_files import load_bundle, with_mirror  # pylint: disable=import-outside-toplevel
 
     if not has_imports(desk.root, year):
         return []
@@ -149,6 +170,8 @@ def report_difference_items(
         start = config.get_tax_year_start(year)
         end = config.get_tax_year_end(year)
         bundle = load_bundle(desk, start, end, year, report)
+        if koinly_matching:
+            bundle = with_mirror(bundle, desk.root)
     found = []
     for item in open_differences(desk, year, threshold, bundle):
         found.append(

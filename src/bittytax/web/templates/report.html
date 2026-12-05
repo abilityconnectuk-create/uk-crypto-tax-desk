@@ -33,6 +33,14 @@
         </section>
     </div>
     {% if error %}<p class="warn">{{ error }}</p>{% endif %}
+    {% if report and report.koinly_matching %}
+        <section class="card pad">
+            <p class="banner">{{ report.koinly_matching.label }}. Capital gains, SA108 boxes, disposals and income below come from the Koinly exports.</p>
+            <ul>
+                {% for note in report.koinly_matching.notes %}<li>{{ note }}</li>{% endfor %}
+            </ul>
+        </section>
+    {% endif %}
     {% if report %}
         <section class="card pad">
             <div class="figures">
@@ -193,49 +201,54 @@
                 {% endfor %}
             </ul>
         {% endif %}
-        <h2>Tax estimate</h2>
-        <p>The figures below are only an estimate. They do not take into consideration other gains and losses in the same tax year. Always consult a professional accountant before filing.</p>
-        {% if report.summary.split_date %}
-            <h3>Gains before {{ report.summary.split_date_label }}</h3>
-        {% endif %}
-        <table>
-            <tbody>
-                <tr>
-                    <th>Taxable gain</th>
-                    <td>{{ report.estimate.before.taxable_gain | gbp }}</td>
-                </tr>
-                <tr>
-                    <th>Capital gains tax, basic rate ({{ report.estimate.before.basic_rate }})</th>
-                    <td>{{ report.estimate.before.cgt_basic | gbp }}</td>
-                </tr>
-                <tr>
-                    <th>Capital gains tax, higher rate ({{ report.estimate.before.higher_rate }})</th>
-                    <td>{{ report.estimate.before.cgt_higher | gbp }}</td>
-                </tr>
-                <tr>
-                    <th>Annual exempt amount</th>
-                    <td>{{ report.estimate.before.allowance | gbp }}</td>
-                </tr>
-            </tbody>
-        </table>
-        {% if report.estimate.after %}
-            <h3>Gains on or after {{ report.summary.split_date_label }}</h3>
+        {% if report.koinly_matching %}
+            <h2>Tax estimate</h2>
+            <p>Not shown on the Koinly-matching basis: the Koinly exports have no tax estimate or rate split.</p>
+        {% else %}
+            <h2>Tax estimate</h2>
+            <p>The figures below are only an estimate. They do not take into consideration other gains and losses in the same tax year. Always consult a professional accountant before filing.</p>
+            {% if report.summary.split_date %}
+                <h3>Gains before {{ report.summary.split_date_label }}</h3>
+            {% endif %}
             <table>
                 <tbody>
                     <tr>
                         <th>Taxable gain</th>
-                        <td>{{ report.estimate.after.taxable_gain | gbp }}</td>
+                        <td>{{ report.estimate.before.taxable_gain | gbp }}</td>
                     </tr>
                     <tr>
-                        <th>Capital gains tax, basic rate ({{ report.estimate.after.basic_rate }})</th>
-                        <td>{{ report.estimate.after.cgt_basic | gbp }}</td>
+                        <th>Capital gains tax, basic rate ({{ report.estimate.before.basic_rate }})</th>
+                        <td>{{ report.estimate.before.cgt_basic | gbp }}</td>
                     </tr>
                     <tr>
-                        <th>Capital gains tax, higher rate ({{ report.estimate.after.higher_rate }})</th>
-                        <td>{{ report.estimate.after.cgt_higher | gbp }}</td>
+                        <th>Capital gains tax, higher rate ({{ report.estimate.before.higher_rate }})</th>
+                        <td>{{ report.estimate.before.cgt_higher | gbp }}</td>
+                    </tr>
+                    <tr>
+                        <th>Annual exempt amount</th>
+                        <td>{{ report.estimate.before.allowance | gbp }}</td>
                     </tr>
                 </tbody>
             </table>
+            {% if report.estimate.after %}
+                <h3>Gains on or after {{ report.summary.split_date_label }}</h3>
+                <table>
+                    <tbody>
+                        <tr>
+                            <th>Taxable gain</th>
+                            <td>{{ report.estimate.after.taxable_gain | gbp }}</td>
+                        </tr>
+                        <tr>
+                            <th>Capital gains tax, basic rate ({{ report.estimate.after.basic_rate }})</th>
+                            <td>{{ report.estimate.after.cgt_basic | gbp }}</td>
+                        </tr>
+                        <tr>
+                            <th>Capital gains tax, higher rate ({{ report.estimate.after.higher_rate }})</th>
+                            <td>{{ report.estimate.after.cgt_higher | gbp }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            {% endif %}
         {% endif %}
         <h2>Income</h2>
         <table>
@@ -265,6 +278,7 @@
                 </tr>
             </tbody>
         </table>
+        {% if report.koinly_matching %}<p class="fine">{{ report.koinly_matching.engine }}</p>{% endif %}
         <h2>Section 104 pools {{ ui.tip("s104") }} {{ ui.tip('same_day', '-sd') }} {{ ui.tip('thirty_day', '-30') }}</h2>
         <h3>At the start {% if report.pools.start_as_of %}({{ report.pools.start_as_of }}){% endif %}</h3>
         {% if report.pools.start %}

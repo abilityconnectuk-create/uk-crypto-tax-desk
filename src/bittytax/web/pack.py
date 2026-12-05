@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from .allocation_desk import claim_codes
+from .koinly_reports import mirror_data, switch_report, switch_sa108
 from .rules import accountant_review_items
 from .sa108 import sa108_view
 
@@ -16,12 +17,15 @@ Renderer = Callable[[Sequence[str]], bytes]
 def pack_context(desk: Any, tax_year: int) -> Dict[str, Any]:
     """Everything the printable pack and the PDF use."""
     report = desk.report(tax_year)
+    sa108 = sa108_view(report, tax_year, rows=_all_rows(desk), claim_codes=claim_codes(desk.root))
+    mirror = mirror_data(desk.root, tax_year)
+    if mirror is not None:
+        report = switch_report(report, mirror)
+        switch_sa108(sa108, mirror)
     return {
         "tax_year": tax_year,
         "report": report,
-        "sa108": sa108_view(
-            report, tax_year, rows=_all_rows(desk), claim_codes=claim_codes(desk.root)
-        ),
+        "sa108": sa108,
         "health": desk.health(tax_year),
         "accountant_review": accountant_review_items(tax_year),
         "transactions": _all_rows(desk),
@@ -33,7 +37,8 @@ def pack_lines(context: Mapping[str, Any]) -> List[str]:
     """Plain lines for the optional PDF. The HTML page shows the same sections."""
     report = context["report"]
     summary = report["summary"]
-    lines = [
+    basis = report.get("koinly_matching") or {}
+    lines = list(basis.get("notes") or ()) + [
         f"BittyTax report pack {report.get('label', context['tax_year'])}",
         "This is the calculator's output. It is not tax advice.",
         "Summary",

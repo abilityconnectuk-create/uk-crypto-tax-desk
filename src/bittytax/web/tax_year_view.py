@@ -166,8 +166,9 @@ def apply_koinly_matching(layout: MutableMapping[str, Any], matching: Mapping[st
         "text": (
             f"Taken from Koinly's own rows ({where}).{gaps} They are not the desk engine's"
             " figures, which are on the Reconcile with Koinly page. As in Koinly, capital gains"
-            " includes its other gains. The chart, the report downloads and Mark as done still"
-            " use the desk engine."
+            " includes its other gains. The report downloads, the tax report, Ready to file and"
+            " Mark as done use these figures; the chart, holdings, balances, pools and the"
+            " enquiry bundle stay on the desk engine."
         ),
     }
 
