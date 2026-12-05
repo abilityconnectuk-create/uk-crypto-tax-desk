@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Tuple
 
+from .koinly_mirror import enabled
+
 VERSION = "2026-12-04"
 DEFAULT_WHO = "Tilly"
 
@@ -173,6 +175,19 @@ _LINES: Tuple[Dict[str, Any], ...] = (
         "refs": (),
     },
     {
+        "id": "d-other-gains-box-17",
+        "section": "D",
+        "mirror_only": True,
+        "title": "Koinly's external (other) gains in the SA108 crypto boxes",
+        "detail": (
+            "The 1 December rule would move Koinly's external (other) gains from the SA108"
+            " crypto boxes to SA100 box 17. It applies to no figure: the Koinly-matching"
+            " outputs stay as Koinly has them."
+        ),
+        "refs": (),
+        "status": "Mark to decide",
+    },
+    {
         "id": "d-zero-gift-received",
         "section": "D",
         "kind": "zero_gift_received",
@@ -211,9 +226,11 @@ def sections() -> List[Tuple[str, str]]:
 
 
 def lines_for(year: int) -> List[Dict[str, Any]]:
-    """The bridge lines for a tax year (ending year). Every supported year uses this version."""
-    del year
-    return [_line(item) for item in _LINES]
+    """The bridge lines for a tax year (ending year).
+
+    A line marked ``mirror_only`` is listed only for the years that use the Koinly-mirror basis.
+    """
+    return [_line(item) for item in _LINES if enabled(year) or not item.get("mirror_only")]
 
 
 def _line(item: Mapping[str, Any]) -> Dict[str, Any]:

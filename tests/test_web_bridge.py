@@ -16,6 +16,7 @@ from urllib.request import urlopen
 import pytest
 
 from bittytax.web import bridge
+from bittytax.web.bridge_config import lines_for
 from bittytax.web.report_files import tile_gifts
 from bittytax.web.server import bind_server
 
@@ -473,3 +474,13 @@ def test_the_page_renders_with_and_without_the_files(tmp_path: Path, sample: Non
     assert "Koinly minus ruled desk" in loaded
     assert "Remainder without it" in loaded
     assert 'href="/reports/bridge?tax_year=2026"' in reports
+
+
+def test_box_17_improvement_line_is_for_the_mirror_years_only() -> None:
+    for year in (2025, 2026):
+        ids = [line["id"] for line in lines_for(year)]
+        assert "d-other-gains-box-17" in ids
+    assert "d-other-gains-box-17" not in [line["id"] for line in lines_for(2027)]
+    found = next(line for line in lines_for(2025) if line["id"] == "d-other-gains-box-17")
+    assert "SA100 box 17" in found["detail"]
+    assert found["status"] == "Mark to decide"
