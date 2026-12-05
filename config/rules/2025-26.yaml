@@ -1,5 +1,5 @@
 # Tax parameters for the year ending 5 April 2026. Copied beside the calculator.
-# Confirmed entries are marked. Rebasing stays with the accountant.
+# Confirmed entries are marked. Rebasing is left for Mark to decide (his accountant does not check the figures).
 tax_year: "2025-26"
 ending_year: 2026
 confirmed: false
@@ -70,7 +70,7 @@ defi:
   confirmed: false
   note: >
     Valuation is GBP at the time of the event, with one method recorded.
-    A confirmed tag is applied. Rebasing stays with the accountant.
+    A confirmed tag is applied. Rebasing is left for Mark to decide (his accountant does not check the figures).
   sources:
     - title: CRYPTO23000
       url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto23000
@@ -291,7 +291,7 @@ desk_review:
   label: confirmed
   confirmed: true
   note: >
-    Confirmed entries are applied. Rebasing remains with the accountant.
+    Confirmed entries are applied. Rebasing is left for Mark to decide (his accountant does not check the figures).
   token_swap:
     label: confirmed
     confirmed: true

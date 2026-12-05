@@ -74,7 +74,7 @@ defi:
   confirmed: false
   note: >
     Valuation is GBP at the time of the event, with one method recorded.
-    A confirmed tag is applied. Rebasing stays with the accountant.
+    A confirmed tag is applied. Rebasing is left for Mark to decide (his accountant does not check the figures).
   sources:
     - title: CRYPTO23000
       url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto23000
@@ -295,7 +295,7 @@ desk_review:
   label: awaiting tax review
   confirmed: false
   note: >
-    Confirmed entries are applied. Rebasing remains with the accountant.
+    Confirmed entries are applied. Rebasing is left for Mark to decide (his accountant does not check the figures).
   token_swap:
     label: awaiting tax review
     confirmed: false
