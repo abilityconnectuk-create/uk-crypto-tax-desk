@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from bittytax.web.koinly_mirror import BUYBACK_LABEL
 from bittytax.web.koinly_reports import (
     BOX_18,
     ENGINE,
@@ -256,3 +258,41 @@ def test_adjustment_with_dated_rows_uses_daily_rates(tmp_path: Path) -> None:
     mirror = _mirror(tmp_path, [item])
     assert mirror["boxes"]["13.5"] == "28.00"
     assert not mirror["rates_report"]["undated"]
+
+
+def test_buyback_cost_uses_the_buy_back_date_rate(tmp_path: Path) -> None:
+    """A made-up 30-day match: sold 1 May (0.4), bought back 31 May (0.6)."""
+    _make_pack(tmp_path)
+    _make_rate(tmp_path)
+    rows = GAINS_ROWS + ["2024-05-01 10:00,2024-05-31 09:00,CCC,1,100,150,50,Bnb rule pool,W3"]
+    pack_dir = tmp_path / "koinly-mirror" / LABEL_YEAR
+    _write_csv(pack_dir / "capital_gains_report.csv", GAINS_HEADER, rows)
+    before = mirror_data(tmp_path, 2025)
+    assert before is not None
+    bnb = next(row for row in before["disposals"] if row["koinly_note"] == "Bnb rule pool")
+    assert bnb["proceeds"] == "60.00"
+    assert bnb["cost"] == "60.00"
+    assert bnb["gain"] == "0.00"
+    report = before["rates_report"]
+    assert report["buyback_rows"] == 1
+    assert report["buyback_change"] == Decimal("20.0")
+    assert any(note.startswith(BUYBACK_LABEL) for note in before["notes"])
+    assert BUYBACK_LABEL in before["method"]
+    # The other rows stay at the sale date; the tile and box 13.4 lose the 20 pounds.
+    total = sum(Decimal(row["gain"]) for row in before["disposals"])
+    assert before["tiles_gbp"]["capital_gains"] == total
+    assert before["boxes"]["13.3"] == "160.00"  # 52 + 48 at sale dates, 60 at buy-back
+
+
+def test_buyback_without_a_rate_keeps_the_sale_date(tmp_path: Path) -> None:
+    _make_pack(tmp_path)
+    _make_rate(tmp_path)
+    rows = ["2024-05-01 10:00,2025-01-01 09:00,CCC,1,100,150,50,Bnb rule pool,W3"]
+    _write_csv(
+        tmp_path / "koinly-mirror" / LABEL_YEAR / "capital_gains_report.csv", GAINS_HEADER, rows
+    )
+    data = mirror_data(tmp_path, 2025)
+    assert data is not None
+    assert data["disposals"][0]["cost"] == "40.00"
+    assert data["rates_report"]["buyback_no_rate"] == ["2025-01-01"]
+    assert any("sale-date rate is kept: 2025-01-01" in note for note in data["notes"])

@@ -190,6 +190,22 @@ _LINES: Tuple[Dict[str, Any], ...] = (
         "who": "Mark",
     },
     {
+        "id": "d-buyback-cost-rate",
+        "section": "D",
+        "mirror_only": True,
+        "title": "30-day matches: cost at the buy-back date's rate",
+        "detail": (
+            'Improvement on Koinly decided by Mark, 5 Dec 2026 (09:00 UK): "Use the buy-back'
+            " date rate for the cost on 30-day matches, even though it raises my gains a"
+            ' little." Rows Koinly marks "Bnb rule pool" convert cost at the Bank of England'
+            " rate for Date Acquired. Same-day and section 104 rows, and all proceeds, keep the"
+            " sale-date rate. This changes the capital gains figures."
+        ),
+        "refs": (),
+        "status": "Decided by Mark, 5 Dec 2026: applied",
+        "who": "Mark",
+    },
+    {
         "id": "d-zero-gift-received",
         "section": "D",
         "kind": "zero_gift_received",

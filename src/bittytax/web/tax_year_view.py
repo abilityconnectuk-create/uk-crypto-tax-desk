@@ -8,6 +8,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Sequence, Tuple
 
+from .koinly_mirror import BUYBACK_LABEL
+
 DASH = "\u2014"
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _LEFT, _RIGHT, _TOP, _PLOT, _WIDTH = 56.0, 8.0, 12.0, 150.0, 560.0
@@ -157,6 +159,8 @@ def apply_koinly_matching(layout: MutableMapping[str, Any], matching: Mapping[st
             f" {len(report['approximate'])} row(s) of the Koinly changes after the export carry"
             " a period-end date, so their pounds are approximate."
         )
+    if report.get("buyback_rows"):
+        gaps += f" {BUYBACK_LABEL}: 30-day matches convert cost at the buy-back date's rate."
     layout["matching"] = {
         "title": f"Koinly-matching figures for {matching['label']}",
         "text": (

@@ -498,3 +498,15 @@ def test_box_17_decision_recorded_for_the_mirror_years_only() -> None:
         assert "Follow Koinly" in decision["words"]
     later = (load_rules(2027) or {})["desk_review"]["futures"]
     assert "koinly_basis_decision" not in later
+
+
+def test_buyback_line_is_decided_for_the_mirror_years_only() -> None:
+    for year in (2025, 2026):
+        found = next(line for line in lines_for(year) if line["id"] == "d-buyback-cost-rate")
+        assert found["status"] == "Decided by Mark, 5 Dec 2026: applied"
+        decision = (load_rules(year) or {})["desk_review"]["buyback_cost_rate"]
+        assert decision["decided_by"] == "Mark"
+        assert decision["decided"].startswith("2026-12-05 09:00")
+        assert "buy-back date rate" in decision["words"]
+    assert "d-buyback-cost-rate" not in [line["id"] for line in lines_for(2027)]
+    assert "buyback_cost_rate" not in (load_rules(2027) or {})["desk_review"]

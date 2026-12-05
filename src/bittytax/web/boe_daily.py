@@ -41,6 +41,9 @@ class DailyRates:
         self.undated: List[Tuple[str, Decimal]] = []
         self.dated_rows = 0
         self.approximate: List[Tuple[str, str]] = []
+        self.buyback_rows = 0
+        self.buyback_change = Decimal(0)
+        self.buyback_no_rate: List[str] = []
 
     def rate_on(self, day: str) -> Optional[Decimal]:
         """The rate on the day, or on the nearest earlier business day within seven days back."""
@@ -80,6 +83,23 @@ class DailyRates:
             self.dated_rows += 1
         return self.convert(usd, day)
 
+    def convert_buyback(self, usd: Decimal, sold: str, acquired: str) -> Decimal:
+        """Pounds for a 30-day match cost at the buy-back date's rate.
+
+        With no rate for the buy-back date (or no date), the sale-date rate is used and the
+        row is recorded. The change in pounds against the sale-date rate is totalled.
+        """
+        at_sale = self.rate_on(sold)
+        at_buy = self.rate_on(acquired)
+        if at_sale is None:
+            return self.convert(usd, sold)
+        if at_buy is None:
+            self.buyback_no_rate.append(str(acquired or "")[:10] or "no date")
+            return usd * at_sale
+        self.buyback_rows += 1
+        self.buyback_change += usd * (at_buy - at_sale)
+        return usd * at_buy
+
     def convert_undated(self, label: str, usd: Decimal) -> Decimal:
         """Pounds for an amount with no date, at the indicative rate, and recorded."""
         self.undated.append((label, usd))
@@ -94,6 +114,9 @@ class DailyRates:
             "undated": [label for label, _usd in self.undated],
             "dated_rows": self.dated_rows,
             "approximate": [f"{label} ({day})" for label, day in self.approximate],
+            "buyback_rows": self.buyback_rows,
+            "buyback_change": self.buyback_change,
+            "buyback_no_rate": sorted(set(self.buyback_no_rate)),
         }
 
 

@@ -466,6 +466,27 @@ desk_review:
         url: https://www.gov.uk/hmrc-internal-manuals/capital-gains-manual/cg56100
       - title: HS325 Other taxable income
         url: https://www.gov.uk/government/publications/other-taxable-income-hs325-self-assessment-helpsheet
+  buyback_cost_rate:
+    label: decided by Mark
+    decided_by: Mark
+    decided: "2026-12-05 09:00 Europe/London"
+    words: >
+      Use the buy-back date rate for the cost on 30-day matches, even though it
+      raises my gains a little.
+    note: >
+      Improvement on Koinly decided by Mark, 5 Dec 2026. In the Koinly-matching
+      outputs, capital gains rows Koinly marks "Bnb rule pool" (30-day matches)
+      convert cost at the Bank of England XUDLUSS rate for Date Acquired (the
+      buy-back date), previous business day on weekends and bank holidays.
+      Same-day and section 104 rows, and all proceeds, keep the sale-date rate.
+      Relayed by Tilly.
+    sources:
+      - title: CRYPTO22200 pooling
+        url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22200
+      - title: CRYPTO22253 example 3, the 30 day rule
+        url: https://www.gov.uk/hmrc-internal-manuals/cryptoassets-manual/crypto22253
+      - title: Bank of England XUDLUSS daily spot rate
+        url: https://www.bankofengland.co.uk/boeapps/database/
   spam:
     label: confirmed
     confirmed: true

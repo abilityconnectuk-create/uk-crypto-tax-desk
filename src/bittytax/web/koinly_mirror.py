@@ -87,7 +87,7 @@ def mirror_tiles(
 
     tiles = {key: Decimal(0) for key in TILE_KEYS}
     for row in gains:
-        gain = cv(_dec(row.get("Gain / loss")), row.get("Date Sold"))
+        gain = _dec(row.get("Gain / loss")) if rates is None else gain_gbp(row, rates)
         tiles["capital_gains"] += gain
         if "external gain" in str(row.get("Notes") or "").casefold():
             tiles["other_gains"] += gain
@@ -112,6 +112,49 @@ def mirror_tiles(
             if key in tiles:
                 tiles[key] += amount
     return tiles
+
+
+BUYBACK_NOTE = "bnb rule pool"
+BUYBACK_LABEL = "Improvement on Koinly decided by Mark, 5 Dec 2026"
+BUYBACK_TEXT = (
+    BUYBACK_LABEL + ": on 30-day (bed and breakfast) matches, the rows Koinly marks"
+    ' "Bnb rule pool", cost is converted at the Bank of England rate for the buy-back date'
+    " (Date Acquired). Same-day and section 104 rows, and all proceeds, use the sale date."
+)
+
+
+def buyback(row: Mapping[str, Any]) -> bool:
+    """Whether Koinly matched this capital gains row under the 30-day rule."""
+    return str(row.get("Notes") or "").strip().casefold().startswith(BUYBACK_NOTE)
+
+
+def cost_gbp(row: Mapping[str, Any], rates: DailyRates) -> Decimal:
+    """The row's cost in pounds.
+
+    Sale-date rate, except on a 30-day match, where the buy-back date (Date Acquired) is used
+    as Mark decided on 5 Dec 2026. A buy-back date with no rate within the seven days back is
+    recorded and that row's cost stays at the sale-date rate.
+    """
+    cost = _dec(row.get("Cost (USD)"))
+    sold = str(row.get("Date Sold") or "")
+    if not buyback(row):
+        return rates.convert(cost, sold)
+    return rates.convert_buyback(cost, sold, str(row.get("Date Acquired") or ""))
+
+
+def gain_gbp(row: Mapping[str, Any], rates: DailyRates) -> Decimal:
+    """The row's gain in pounds: the Koinly gain at the sale-date rate, less any cost change.
+
+    Only a 30-day match changes: its cost moves from the sale-date to the buy-back-date rate.
+    """
+    sold = str(row.get("Date Sold") or "")
+    gain = rates.convert(_dec(row.get("Gain / loss")), sold)
+    if not buyback(row):
+        return gain
+    at_sale = rates.rate_on(sold)
+    if at_sale is None:
+        return gain
+    return gain - (cost_gbp(row, rates) - _dec(row.get("Cost (USD)")) * at_sale)
 
 
 def adjustment_amount(item: Mapping[str, Any], rates: Optional[DailyRates] = None) -> Decimal:

@@ -17,13 +17,16 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .boe_daily import DailyRates, load_rates
 from .koinly_mirror import (
+    BUYBACK_TEXT,
     COST_TAGS,
     GIFT_TAGS,
     INCOME_TAGS,
     adjustment_amount,
     approximate_text,
+    cost_gbp,
     dec,
     enabled,
+    gain_gbp,
     load_pack,
     mirror_tiles,
     reference_rate,
@@ -108,7 +111,8 @@ def sa108_boxes(
 ) -> Dict[str, str]:
     """Boxes 13.1 to 13.5 from the Koinly capital gains rows, in pounds.
 
-    Each row is converted at the Bank of England rate for its sale date, then summed.
+    Each row is converted at the Bank of England rate for its sale date, then summed. On a
+    30-day match the cost uses the buy-back date (Improvement on Koinly decided by Mark).
 
     A disposal is one sale time, asset and wallet; its Koinly rows are netted before box 13.4
     or 13.5. A net negative adjustment adds to losses and a positive one to gains. Proceeds,
@@ -124,11 +128,9 @@ def sa108_boxes(
             str(row.get("Wallet Name") or ""),
         )
         day = row.get("Date Sold")
-        groups[key] = groups.get(key, Decimal(0)) + rates.convert(
-            dec(row.get("Gain / loss")), str(day or "")
-        )
+        groups[key] = groups.get(key, Decimal(0)) + gain_gbp(row, rates)
         proceeds += rates.convert(dec(row.get("Proceeds (USD)")), str(day or ""))
-        costs += rates.convert(dec(row.get("Cost (USD)")), str(day or ""))
+        costs += cost_gbp(row, rates)
     gains_gbp = sum((net for net in groups.values() if net > 0), Decimal(0))
     losses_gbp = sum((-net for net in groups.values() if net < 0), Decimal(0))
     for item in adjustments:
@@ -206,7 +208,7 @@ def method_text(label: str, rate: Optional[Decimal]) -> str:
     return (
         f"{LABEL}. Koinly's US dollar figures for {label}, converted row by row to pounds at"
         " the Bank of England daily spot rate (XUDLUSS) for each row's date, using the previous"
-        f" business day on weekends and bank holidays.{check}"
+        f" business day on weekends and bank holidays. {BUYBACK_TEXT}{check}"
     )
 
 
@@ -239,6 +241,17 @@ def notes(
         )
     if report.get("approximate"):
         lines.append(approximate_text(report))
+    if report.get("buyback_rows"):
+        lines.append(
+            f"{BUYBACK_TEXT} {report['buyback_rows']} row(s); change in cost"
+            f" {_gbp(report['buyback_change'])} against the sale-date rate."
+        )
+    if report.get("buyback_no_rate"):
+        lines.append(
+            "No rate for the buy-back date, so the sale-date rate is kept: "
+            + ", ".join(report["buyback_no_rate"])
+            + "."
+        )
     if adjustments:
         lines.append(
             "Includes changes made in Koinly after the export, from adjustments.json: "
@@ -388,9 +401,9 @@ def _disposal(row: Mapping[str, str], rates: DailyRates) -> Dict[str, str]:
         "asset": str(row.get("Asset") or ""),
         "quantity": str(row.get("Amount") or ""),
         "proceeds": _gbp(rates.convert(proceeds, sold)),
-        "cost": _gbp(rates.convert(cost, sold)),
+        "cost": _gbp(cost_gbp(row, rates)),
         "fees": "0.00",
-        "gain": _gbp(rates.convert(gain, sold)),
+        "gain": _gbp(gain_gbp(row, rates)),
         "proceeds_usd": _plain(proceeds),
         "cost_usd": _plain(cost),
         "gain_usd": _plain(gain),

@@ -177,6 +177,18 @@ on each output. The one-rate-per-year figure in `bridge-reference.json` stays on
 cross-check line. The "Koinly as signed off" comparison in the bridge page remains US dollars at
 that one indicative rate.
 
+### 30-day matches: cost at the buy-back date's rate
+
+Improvement on Koinly decided by Mark, 5 Dec 2026 (09:00 UK): "Use the buy-back date rate for the
+cost on 30-day matches, even though it raises my gains a little." For 2024-25 and 2025-26, capital
+gains rows whose Koinly Notes start "Bnb rule pool" convert their cost at the Bank of England rate
+for Date Acquired (same seven-day look-back). Proceeds, and same-day and section 104 rows, keep the
+sale-date rate. The row's gain is Koinly's gain at the sale-date rate less the change in cost.
+Every output that changes (tiles, downloads, SA108 boxes 13.3 to 13.5, the report pack) carries
+that label, the count of rows and the change in pounds. A buy-back date with no rate keeps the
+sale-date rate and is listed. The decision is recorded as `desk_review.buyback_cost_rate` in the
+2024-25 and 2025-26 rule files; 2026-27 is unchanged.
+
 ### Tax-year tiles for mirror years
 
 For 2024-25 and 2025-26, when the mirror pack is loaded, the five tiles on the tax year page
