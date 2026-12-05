@@ -1564,3 +1564,14 @@ body {background: var(--bg);}
 .ty-page .br-subhead { margin: 18px 0 6px; font-size: 14px; font-weight: 600; color: var(--navy); }
 .ty-page .br-effects td:not(:first-child), .ty-page .br-effects th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .ty-page .br-sum td { font-weight: 600; }
+
+/* Sidebar groups under "More pages" */
+.nav-more .nav-group {
+  margin: 0.75rem 0 0.25rem;
+  padding: 0 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #6b7280);
+}

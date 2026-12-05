@@ -233,6 +233,18 @@
                        {% if desk_settings.values.compact_small %}checked{% endif %}>
                 Compact small amounts
             </label>
+            <fieldset>
+                <legend>Hide pages you do not use</legend>
+                {% for name, label in hideable_pages %}
+                    <label>
+                        <input type="checkbox"
+                               name="hide_{{ name }}"
+                               value="yes"
+                               {% if name in desk_settings.values.hidden_pages %}checked{% endif %}>
+                        {{ label }}
+                    </label>
+                {% endfor %}
+            </fieldset>
             <p>Preview {{ desk_settings.number_preview }} at {{ desk_settings.time_preview }}.</p>
             <button type="submit">Save display</button>
         </form>

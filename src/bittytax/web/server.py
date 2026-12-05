@@ -48,7 +48,7 @@ from .convert import allowed_types
 from .cost_basis import trace_rows
 from .dashboard import tax_year_containing
 from .defi_apply import pending_preview
-from .desk_settings import page_model
+from .desk_settings import load_settings, page_model
 from .engine_run import supported_years
 from .errors import DeskError
 from .events import append_event
@@ -65,6 +65,8 @@ from .koinly_reconcile import save_tolerance
 from .koinly_reports import mirror_data, switch_report, switch_sa108
 from .losses import for_year, save_claim, save_opening, schedule
 from .matching import apply_auto_matches, decide, match_view, save_settings
+from .nav import HIDEABLE
+from .nav import groups as nav_groups
 from .pack import pack_context, pack_lines, render_pdf
 from .planning import hypothetical, plan_view
 from .portfolio_http import dispatch as portfolio_dispatch
@@ -1177,6 +1179,11 @@ def _handler_for(  # pylint: disable=too-many-statements
             context.setdefault("accountant_review", [])
             context.setdefault("glossary", GLOSSARY)
             context.setdefault("years", supported_years())
+            context.setdefault("hideable_pages", HIDEABLE)
+            context["nav_groups"] = nav_groups(
+                load_settings(desk.root).get("hidden_pages") or [],
+                str(context.get("section") or ""),
+            )
             if "tax_year" not in context:
                 context["tax_year"] = tax_year_containing(date.today())
             context["initials"] = initials(context["actor"] if context.get("signed_in") else "")
