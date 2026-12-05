@@ -13,7 +13,7 @@ from bittytax.web.changes import (
     local_to_utc,
     year_changes,
 )
-from bittytax.web.drill import asset_rows, by_asset, by_rule, check_total, rule_of
+from bittytax.web.drill import asset_rows, by_asset, by_rule, rule_of
 from bittytax.web.search_terms import matches, terms
 
 SNAPSHOTS: List[Dict[str, Any]] = [
@@ -181,14 +181,6 @@ def test_by_rule() -> None:
     ]
     assert result[1]["gain"] == "100.00"
     assert result[2]["gain"] == "-500.00"
-
-
-def test_check_total_difference() -> None:
-    result = check_total(ROWS, "£-400.00")
-    assert result["sum"] == "-400.00"
-    assert result["expected"] == "£-400.00"
-    assert result["difference"] == "0.00"
-    assert check_total(ROWS, "nonsense")["difference"] == ""
 
 
 def test_terms_keeps_quoted_phrase() -> None:

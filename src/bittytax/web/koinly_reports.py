@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .boe_daily import DailyRates, load_rates
 from .box_inputs import filled_boxes
+from .drill_rows import mirror_rows
 from .koinly_mirror import (
     BUYBACK_TEXT,
     COST_TAGS,
@@ -102,6 +103,8 @@ def mirror_data(root: Path, year: int) -> Optional[Dict[str, Any]]:
         "boxes": sa108_boxes(pack["gains"], adjustments, fresh()),
         "tiles_usd": tiles,
         "tiles_gbp": tiles_gbp,
+        "drill": mirror_rows(pack["gains"], adjustments, fresh()),
+        "capital_exact": str(tiles_gbp["capital_gains"]),
         "tiles_indicative": {key: value * rate for key, value in tiles.items()} if rate else None,
         "method": method_text(label, rate),
         "notes": notes(label, adjustments, totals.report(), tiles, rate),

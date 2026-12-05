@@ -103,11 +103,25 @@ def by_rule(rows: Sequence[Mapping[str, str]]) -> List[Dict[str, Any]]:
     ]
 
 
-def check_total(rows: Sequence[Mapping[str, str]], expected: str) -> Dict[str, str]:
-    """Compare the summed gains of the rows against an expected total."""
-    total = _ZERO
-    for row in rows:
-        total += _money(row.get("gain", ""))
-    expected_value = _parse(expected)
-    difference = _fmt(total - expected_value) if expected_value is not None else ""
-    return {"sum": _fmt(total), "expected": expected, "difference": difference}
+def reconcile(rows: Sequence[Mapping[str, str]], shown: str, exact: str = "") -> Dict[str, str]:
+    """Say exactly how the lines meet the capital gains total.
+
+    ``shown`` is the total in pence as the report shows it, ``exact`` the exact total.
+    Each line keeps its exact pounds in its ``exact`` field. The difference between the pence lines
+    and the shown total is the sum of rounding each line, rounding the total, and anything else.
+    """
+    lines = sum((_money(row.get("gain", "")) for row in rows), _ZERO)
+    line_sum = sum((_money(row.get("exact", row.get("gain", ""))) for row in rows), _ZERO)
+    total = _money(shown)
+    whole = _parse(exact) if exact else total
+    whole = total if whole is None else whole
+    return {
+        "lines": _fmt(lines),
+        "shown": _fmt(total),
+        "difference": _fmt(lines - total),
+        "line_rounding": str(lines - line_sum),
+        "total_rounding": str(whole - total),
+        "unexplained": str(line_sum - whole),
+        "count": str(len(rows)),
+        "adjustments": str(sum(1 for row in rows if row.get("kind") == "adjustment")),
+    }

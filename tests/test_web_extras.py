@@ -30,7 +30,7 @@ def test_new_pages_open_on_an_empty_desk(tmp_path: Path) -> None:
         assert "Decisions log" in browser.get("/decisions")
         assert "nothing is sent anywhere" in browser.get("/reminders")
         drill = browser.get("/drill?tax_year=2027")
-        assert "Disposals add up to £0.00" in drill
+        assert "add to £0.00" in drill
         about = browser.get("/about")
         for link in ("/years", "/changes", "/drill", "/decisions", "/reminders"):
             assert f'href="{link}"' in about

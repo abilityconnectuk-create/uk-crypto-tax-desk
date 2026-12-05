@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 from . import DEFAULT_TAX_YEAR, calc_jobs
 from .box_inputs import load_rtt
 from .changes import year_changes
-from .drill import asset_rows, by_asset, by_rule, check_total
+from .drill import asset_rows, by_asset, by_rule, reconcile
 from .engine_run import supported_years
 from .errors import DeskError
 from .events import read_events
@@ -193,13 +193,18 @@ def _drill(handler: Any, desk: Any, query: Mapping[str, List[str]]) -> None:
     def load() -> Dict[str, Any]:
         mirror = mirror_data(desk.root, year)
         if mirror is not None:
-            rows = list(mirror["disposals"])
             total = str(mirror_figures(mirror).get("capital_gains") or "")
-            return {"rows": rows, "total": total, "basis": "Koinly-matching"}
+            return {
+                "rows": list(mirror["drill"]),
+                "total": total,
+                "exact": str(mirror["capital_exact"]),
+                "basis": "Koinly-matching",
+            }
         start, end = period_bounds(year)
         bundle = load_bundle(desk, start, end, year)
         total = bundle_figures(bundle)["capital_gains"]
-        return {"rows": list(bundle["disposals"]), "total": total, "basis": "Desk engine"}
+        rows = list(bundle["disposals"])
+        return {"rows": rows, "total": total, "exact": "", "basis": "Desk engine"}
 
     def render(found: Any) -> None:
         rows = found["rows"]
@@ -207,7 +212,8 @@ def _drill(handler: Any, desk: Any, query: Mapping[str, List[str]]) -> None:
             "basis": found["basis"],
             "assets": by_asset(rows),
             "rules": by_rule(rows),
-            "check": check_total(rows, found["total"]),
+            "check": reconcile(rows, found["total"], found["exact"]),
+            "adjustment_rows": [row for row in rows if row.get("kind") == "adjustment"],
             "asset": asset,
             "asset_rows": asset_rows(rows, asset) if asset else [],
         }
