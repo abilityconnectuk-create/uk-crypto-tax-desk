@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # Fork of BittyTax (AGPL-3.0). See LICENSE.
-"""Regression test for hmrc-summary.pdf: the text in the PDF matches the figures (made-up data)."""
+"""Regression test for the HMRC summary PDF: its text matches the figures (made-up data)."""
 
 from __future__ import annotations
 
