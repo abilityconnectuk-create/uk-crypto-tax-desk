@@ -203,7 +203,22 @@
         {% endif %}
         {% if report.koinly_matching %}
             <h2>Tax estimate</h2>
-            <p>Not shown on the Koinly-matching basis: the Koinly exports have no tax estimate or rate split.</p>
+            {% if report.estimate.before %}
+                {% for note in report.estimate.notes %}<p>{{ note }}</p>{% endfor %}
+                <p>The figures below are only an estimate. They do not take into consideration other gains and losses in the same tax year.</p>
+                {% if report.estimate.after %}
+                    <h3>Gains before {{ report.estimate.split_label }}</h3>
+                {% endif %}
+                {{ ui.estimate_table(report.estimate.before, report.estimate.allowance) }}
+                {% if report.estimate.after %}
+                    <h3>Gains on or after {{ report.estimate.split_label }}</h3>
+                    {{ ui.estimate_table(report.estimate.after, "") }}
+                {% endif %}
+            {% elif report.estimate.unavailable %}
+                <p>{{ report.estimate.unavailable }}</p>
+            {% else %}
+                <p>Not shown: the rules file for this year has no rate or allowance.</p>
+            {% endif %}
         {% else %}
             <h2>Tax estimate</h2>
             <p>The figures below are only an estimate. They do not take into consideration other gains and losses in the same tax year. Always consult a professional accountant before filing.</p>

@@ -284,3 +284,27 @@
         {% endif %}
     </article>
 {%- endmacro %}
+{% macro estimate_table(side, allowance) %}
+    <table>
+        <tbody>
+            <tr>
+                <th>Taxable gain</th>
+                <td>{{ side.taxable_gain | gbp }}</td>
+            </tr>
+            <tr>
+                <th>Capital gains tax, basic rate ({{ side.basic_rate }})</th>
+                <td>{{ side.cgt_basic | gbp }}</td>
+            </tr>
+            <tr>
+                <th>Capital gains tax, higher rate ({{ side.higher_rate }})</th>
+                <td>{{ side.cgt_higher | gbp }}</td>
+            </tr>
+            {% if allowance %}
+                <tr>
+                    <th>Annual exempt amount</th>
+                    <td>{{ allowance | gbp }}</td>
+                </tr>
+            {% endif %}
+        </tbody>
+    </table>
+{% endmacro %}

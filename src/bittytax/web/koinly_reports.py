@@ -31,6 +31,7 @@ from .koinly_mirror import (
     mirror_tiles,
     reference_rate,
 )
+from .mirror_estimate import estimate, mirror_gains
 
 LABEL = "Koinly-matching (from Koinly exports), not the desk engine"
 ENGINE = "Desk engine, not Koinly-matching: the Koinly exports have no report for this."
@@ -103,7 +104,19 @@ def mirror_data(root: Path, year: int) -> Optional[Dict[str, Any]]:
         "tiles_indicative": {key: value * rate for key, value in tiles.items()} if rate else None,
         "method": method_text(label, rate),
         "notes": notes(label, adjustments, totals.report(), tiles, rate),
+        "estimate": _estimate(year, pack["gains"], adjustments, tiles_gbp, fresh()),
     }
+
+
+def _estimate(
+    year: int,
+    gains: Sequence[Mapping[str, str]],
+    adjustments: Sequence[Mapping[str, Any]],
+    tiles_gbp: Mapping[str, Decimal],
+    rates: DailyRates,
+) -> Dict[str, Any]:
+    dated, undated = mirror_gains(gains, adjustments, rates)
+    return estimate(year, dated, undated, net=tiles_gbp.get("capital_gains"))
 
 
 def sa108_boxes(
@@ -203,8 +216,8 @@ def switch_report(report: Mapping[str, Any], mirror: Mapping[str, Any]) -> Dict[
     """A copy of a desk report with the Koinly-matching capital gains and income in it.
 
     The summary, disposals and income come from the Koinly exports. The tax estimate and the
-    rate split are not on this basis, so they are left out; pools, holdings and messages stay
-    as the desk engine has them and are marked so on the page.
+    rate split are worked out from those figures with the rules-file rates; pools, holdings and
+    messages stay as the desk engine has them and are marked so on the page.
     """
     copy = dict(report)
     shown = dict(report.get("summary") or {})
@@ -219,7 +232,7 @@ def switch_report(report: Mapping[str, Any], mirror: Mapping[str, Any]) -> Dict[
     copy["summary"] = shown
     copy["disposals"] = list(mirror["disposals"])
     copy["income"] = {"amount": income_total(mirror), "rows": list(mirror["income"])}
-    copy["estimate"] = {}
+    copy["estimate"] = dict(mirror.get("estimate") or {})
     copy["koinly_matching"] = {"label": LABEL, "notes": list(mirror["notes"]), "engine": ENGINE}
     return copy
 

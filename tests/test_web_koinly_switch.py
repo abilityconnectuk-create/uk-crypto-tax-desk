@@ -137,7 +137,8 @@ def test_every_switched_output_gives_the_same_figures(tmp_path: Path) -> None:
         page = _get(base + "/report?tax_year=2025&run=1")
         assert LABEL in page
         assert "13.60" in page and "15.00" in page
-        assert "Not shown on the Koinly-matching basis" in page
+        assert "Estimate on the Koinly-matching figures" in page
+        assert "Gains on or after 30 October 2024" in page
         printable = _get(base + "/report/pack?tax_year=2025")
         assert LABEL in printable and "13.60" in printable
     finally:
