@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ..config import config
+from .row_index import RowIndex
 
 _OUT_TYPES = {"Withdrawal"}
 
@@ -19,8 +20,9 @@ def analyse(
 ) -> Dict[str, Any]:
     """Group ledger problems. Each issue links to a transaction when one matches."""
     issues: List[Dict[str, str]] = []
-    issues.extend(_missing_cost(rows, missing_cost))
-    issues.extend(_unmatched(rows, review_lists.get("queue", ())))
+    index = RowIndex(rows)
+    issues.extend(_missing_cost(index, missing_cost))
+    issues.extend(_unmatched(index, review_lists.get("queue", ())))
     issues.extend(_duplicates(rows))
     issues.extend(_missing_prices(rows))
     issues.extend(_negative_balances(rows))
@@ -31,11 +33,11 @@ def analyse(
 
 
 def _missing_cost(
-    rows: Sequence[Mapping[str, Any]], missing_cost: Sequence[Mapping[str, str]]
+    index: RowIndex, missing_cost: Sequence[Mapping[str, str]]
 ) -> List[Dict[str, str]]:
     found = []
     for item in missing_cost:
-        match = _first_match(rows, str(item.get("date", "")), str(item.get("asset", "")))
+        match = index.first_match(str(item.get("date", "")), str(item.get("asset", "")))
         quantity = str(item.get("quantity", ""))
         asset = str(item.get("asset", ""))
         found.append(
@@ -49,15 +51,13 @@ def _missing_cost(
     return found
 
 
-def _unmatched(
-    rows: Sequence[Mapping[str, Any]], queue: Sequence[Mapping[str, str]]
-) -> List[Dict[str, str]]:
+def _unmatched(index: RowIndex, queue: Sequence[Mapping[str, str]]) -> List[Dict[str, str]]:
     found = []
     for item in queue:
         asset = str(item.get("asset", ""))
-        match = _first_match(rows, str(item.get("timestamp", "")), asset, _OUT_TYPES)
+        match = index.first_match(str(item.get("timestamp", "")), asset, _OUT_TYPES)
         if match is None:
-            match = _first_match(rows, str(item.get("timestamp", "")), asset)
+            match = index.first_match(str(item.get("timestamp", "")), asset)
         detail = str(item.get("description") or item.get("disposition") or "")
         found.append(
             _issue(

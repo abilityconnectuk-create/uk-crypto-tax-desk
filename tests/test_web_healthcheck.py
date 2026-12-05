@@ -336,3 +336,41 @@ def test_real_steps_on_a_made_up_ledger(tmp_path: Path) -> None:
     assert "2026:report" in state["done"]
     assert "2026:downloads" in state["done"], state["failed"]
     assert state["ok"] is True, state["failed"]
+
+
+def test_copy_leaves_out_uploads_backups_and_the_state_folder(tmp_path: Path) -> None:
+    live = tmp_path / "live"
+    _make_live_root(live)
+    for name in ("raw/imp1/made-up.csv", "backups/made-up.btbk", "report-cache/2025-x.json"):
+        (live / name).parent.mkdir(parents=True, exist_ok=True)
+        (live / name).write_text("made up", encoding="utf-8")
+    (live / "backup.key").write_text("made up", encoding="utf-8")
+    state = live / "koinly-mirror" / "check"
+    state.mkdir(parents=True)
+    work = tmp_path / "work"
+    healthcheck.copy_needed(live, work, state)
+    assert (work / "ledger.json").is_file() and (work / "report-cache" / "2025-x.json").is_file()
+    assert not (work / "raw").exists() and not (work / "backups").exists()
+    assert not (work / "backup.key").exists() and not (work / "koinly-mirror" / "check").exists()
+
+
+def test_default_state_folder_is_outside_the_data_folder() -> None:
+    folder = healthcheck.default_state_dir()
+    assert ".uk-crypto-tax-desk" not in folder.parts
+
+
+def test_one_desk_is_shared_across_years(tmp_path: Path) -> None:
+    live = tmp_path / "live"
+    _make_live_root(live)
+    seen: List[int] = []
+
+    def remember(ctx: Context) -> Dict[str, Any]:
+        if ctx.desk is None:
+            ctx.desk = object()
+        seen.append(id(ctx.desk))
+        return {"ok": True}
+
+    healthcheck.run(
+        live, [2025, 2026], tmp_path / "state", step_factory=lambda _y: [Step("x", remember)]
+    )
+    assert len(seen) == 2 and seen[0] == seen[1]

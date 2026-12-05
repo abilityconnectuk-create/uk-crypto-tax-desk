@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -31,6 +32,16 @@ __all__ = [
 ]
 
 LIVE_FILES = ("ledger.json", "effective-records.csv", "reclassifications.jsonl")
+
+# Left out of the working copy: stored uploads and backups are never read by the checks, and
+# can be most of the data folder. The report cache is copied, so a matching digest is reused.
+NOT_COPIED = frozenset({"raw", "backups", "backup.key", "healthcheck", "calc-cache"})
+
+
+def default_state_dir() -> Path:
+    """A folder outside the data folder, kept between runs so ``--resume`` can find it."""
+    return Path(tempfile.gettempdir()) / "uk-crypto-tax-desk-healthcheck"
+
 
 StateDict = Dict[str, Any]
 ResultDict = Dict[str, Any]
@@ -266,14 +277,15 @@ def run(  # pylint: disable=too-many-arguments,too-many-locals
     if use_copy:
         if not (resume and work.is_dir()):
             shutil.rmtree(work, ignore_errors=True)
-            shutil.copytree(live_root, work, ignore=_skip(state_dir, live_root))
+            copy_needed(live_root, work, state_dir)
         run_root: Path = work
     else:
         run_root = live_root
 
     started = clock()
+    shared: Dict[str, Any] = {}
     for year in years:
-        ctx = Context(root=run_root, year=year)
+        ctx = Context(root=run_root, year=year, desk=shared.get("desk"))
         for step in step_factory(year):
             key = f"{year}:{step.key}"
             if resume and key in state["done"]:
@@ -294,6 +306,7 @@ def run(  # pylint: disable=too-many-arguments,too-many-locals
                     state["failed"].pop(key, None)
                 else:
                     state["failed"][key] = result
+            shared["desk"] = ctx.desk
             _write_state(state_path, state)
             _say(key, state)
             if key in state["failed"]:
@@ -308,14 +321,26 @@ def run(  # pylint: disable=too-many-arguments,too-many-locals
     return state
 
 
-def _skip(state_dir: Path, live_root: Path) -> Callable[[str, List[str]], List[str]]:
-    """Leave the check's own folder out of the working copy."""
+def copy_needed(live_root: Path, work: Path, state_dir: Path) -> None:
+    """Copy the data folder without the parts in ``NOT_COPIED`` or the check's own folder."""
     inside = state_dir.resolve()
+    work.mkdir(parents=True)
+    for entry in sorted(live_root.iterdir()):
+        if entry.name in NOT_COPIED or entry.resolve() == inside:
+            continue
+        target = work / entry.name
+        if entry.is_dir():
+            shutil.copytree(entry, target, ignore=_skip(inside))
+        elif entry.is_file():
+            shutil.copy2(entry, target)
+
+
+def _skip(inside: Path) -> Callable[[str, List[str]], List[str]]:
+    """Leave the check's own folder out when it sits inside a copied folder."""
 
     def ignore(folder: str, names: List[str]) -> List[str]:
         return [name for name in names if (Path(folder) / name).resolve() == inside]
 
-    del live_root
     return ignore
 
 
@@ -337,7 +362,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
     root = Path(args.data_dir).expanduser()
-    state_dir = Path(args.state_dir).expanduser() if args.state_dir else root / "healthcheck"
+    state_dir = Path(args.state_dir).expanduser() if args.state_dir else default_state_dir()
     years = [int(part) for part in args.years.split(",") if part.strip()]
     state = run(
         root,

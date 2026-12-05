@@ -27,6 +27,7 @@ from synthetic_koinly import (  # noqa: E402  # pylint: disable=wrong-import-pos
     koinly_report_files,
 )
 
+from bittytax.web import healthcheck  # noqa: E402  # pylint: disable=wrong-import-position
 from bittytax.web.filing import readiness  # noqa: E402  # pylint: disable=wrong-import-position
 from bittytax.web.koinly_compare import (  # noqa: E402  # pylint: disable=wrong-import-position
     compare_desk,
@@ -45,6 +46,7 @@ def main() -> None:
     parser.add_argument("--pairs", type=int, default=0)
     parser.add_argument("--bundle", type=int, default=0)
     parser.add_argument("--profile", action="store_true")
+    parser.add_argument("--healthcheck", action="store_true", help="Time each health check step.")
     args = parser.parse_args()
     if args.pairs:
         _pair_bench(args.pairs, args.bundle or args.pairs)
@@ -84,6 +86,17 @@ def main() -> None:
         print(f"ready_again_seconds={cached:.3f} status={again['status']}")
         if args.reports:
             _time_reports(desk, args.rows)
+        if args.healthcheck:
+            _time_healthcheck(Path(folder), args.year)
+
+
+def _time_healthcheck(root: Path, year: int) -> None:
+    """Run the health check on a copy of the made-up desk and print each step's time."""
+    with tempfile.TemporaryDirectory(prefix="desk-health-") as state:
+        found = healthcheck.run(root, [year], Path(state))
+    for key, result in sorted({**found["done"], **found["failed"]}.items()):
+        print(f"healthcheck {key} seconds={result.get('seconds')} ok={result.get('ok')}")
+    print(f"healthcheck_seconds={found['seconds']} live_unchanged={found['live_unchanged']}")
 
 
 def _import_all(desk: Desk, files: list) -> None:
