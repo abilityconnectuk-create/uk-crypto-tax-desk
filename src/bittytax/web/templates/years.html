@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Years at a glance</h1>
+            <p class="lede">One card per tax year, from what the desk already holds. Nothing is recalculated here.</p>
+        </div>
+    </div>
+    <div class="year-cards">
+        {% for card in cards %}
+            <article class="card pad">
+                <h2>{{ card.label }}</h2>
+                <p class="fine">Figures: {{ card.basis }}</p>
+                {% if card.marked_at %}
+                    <p>Last marked done {{ card.marked_at }}</p>
+                    <ul>
+                        {% for key, value in card.figures.items() %}<li>{{ key.replace('_', ' ') }}: £{{ value }}</li>{% endfor %}
+                    </ul>
+                {% else %}
+                    <p>Not marked done yet.</p>
+                {% endif %}
+                <p>
+                    Data health:
+                    {% if card.health is none %}
+                        not checked yet
+                    {% else %}
+                        {{ card.health }} to look at
+                    {% endif %}
+                </p>
+                <p>
+                    Real Time Transaction return:
+                    {% if card.rtt %}
+                        {{ card.rtt }} (entered by Mark)
+                    {% else %}
+                        awaiting Mark's entry
+                    {% endif %}
+                </p>
+                <p class="fine">Online return due {{ card.deadline }}</p>
+                <p>
+                    <a href="/reports?tax_year={{ card.year }}">Reports</a> ·
+                    <a href="/changes?tax_year={{ card.year }}">What changed</a> ·
+                    <a href="/drill?tax_year={{ card.year }}">Drill-down</a>
+                </p>
+            </article>
+        {% endfor %}
+    </div>
+{% endblock %}

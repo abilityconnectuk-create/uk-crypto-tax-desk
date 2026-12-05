@@ -1,186 +1,394 @@
 {% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block year_switch %}{% endblock %}
 {% block body %}
-    <div class="page-head">
-        <div>
-            <h1>Tax reports</h1>
-            <p class="lede">
-                {{ view.period.label }} for a UK individual.
-                Figures come from the BittyTax calculator.
-                Other gains stay out of capital gains.
-                Lost and stolen tokens are not disposals.
-            </p>
-            <p class="banner">{{ view.banner }}</p>
-            {% if view.unconfirmed %}
-                <p>{{ view.unconfirmed }}</p>
-            {% endif %}
-            <p>
-                {% if view.status == "Done" %}
-                    <span class="status ok">Done</span>
-                {% else %}
-                    <span class="status progress">In progress</span>
-                {% endif %}
-                {% if view.period.ongoing %}<span class="status progress">Ongoing</span>{% endif %}
-            </p>
-            {% if view.marked_at %}<p class="fine">Snapshot {{ view.marked_at }}.</p>{% endif %}
-            <form method="get" action="/reports">
-                <label for="tax_year">Tax year</label>
-                <select id="tax_year" name="tax_year">
-                    {% for item in view.years %}
-                        <option value="{{ item.year }}"
-                                {% if item.year == view.period.year and view.period.kind == "tax" %}selected{% endif %}>
-                            {{ item.option }}
-                        </option>
+    {% macro more_item(item) %}
+        <div class="ty-more-item{% if not item.available %} disabled{% endif %}">
+            <span>{{ item.title }}</span>
+            <span>
+                {% for link in item.links %}
+                    {% if link.href %}
+                        <a class="ty-fmt" href="{{ link.href }}">{{ link.label }}</a>
+                    {% else %}
+                        <span class="ty-fmt" title="Coming soon">{{ link.label }}</span>
+                    {% endif %}
+                {% endfor %}
+            </span>
+        </div>
+    {% endmacro %}
+    {% macro check_group(group) %}
+        <details class="ty-check">
+            <summary class="ty-check-row">
+                <span class="ty-check-icon {{ group.icon }}">
+                    {% if group.icon == "warn" %}
+                        {{ ui.icon("warn") }}
+                    {% else %}
+                        {{ ui.icon("spinner") }}
+                    {% endif %}
+                </span>
+                <span class="ty-check-text">
+                    <strong>{{ group.title }}</strong>
+                    <span title="{{ group.subtitle }}">{{ group.subtitle }}</span>
+                </span>
+                <span class="ty-chevron">{{ ui.icon("chevron-down") }}</span>
+            </summary>
+            <div class="ty-check-body">
+                <ul>
+                    {% for item in group["items"] %}
+                        <li>
+                            {% if item.href %}
+                                <a href="{{ item.href }}">{{ item.text }}</a>
+                            {% else %}
+                                {{ item.text }}
+                            {% endif %}
+                        </li>
                     {% endfor %}
-                </select>
-                <button type="submit" class="ghost">Show</button>
-            </form>
-            <form method="get" action="/reports" class="filters">
-                <input type="hidden" name="period" value="custom">
-                <label>
-                    From
-                    <input name="start"
-                           value="{{ view.period.start if view.period.kind == 'custom' else '' }}">
-                </label>
-                <label>
-                    To
-                    <input name="end"
-                           value="{{ view.period.end if view.period.kind == 'custom' else '' }}">
-                </label>
-                <button type="submit" class="ghost">Custom period</button>
-            </form>
+                </ul>
+            </div>
+        </details>
+    {% endmacro %}
+    {% set ly = view.layout %}
+    <div class="ty-page">
+        <div class="ty-head">
+            <div class="ty-head-main">
+                <div class="ty-title-row">
+                    <details class="ty-year-menu">
+                        <summary>
+                            <h1 class="ty-year-title">{{ ly.title }}{{ ui.icon("chevron-down") }}</h1>
+                        </summary>
+                        <ul class="ty-year-list">
+                            {% for item in view.years|reverse %}
+                                <li>
+                                    <a href="/reports?tax_year={{ item.year }}"
+                                       {% if item.year == view.period.year and view.period.kind == "tax" %}aria-current="page"{% endif %}>
+                                        {{ item.label|replace('/', '-') }} tax year{% if item.ongoing %} (Ongoing){% endif %}
+                                    </a>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    </details>
+                    {% if view.status == "Done" %}
+                        <span class="ty-pill done">{{ ui.icon("tick") }}Done</span>
+                        <span class="ty-tick done" title="Marked as done">{{ ui.icon("tick-circle") }}</span>
+                    {% else %}
+                        <span class="ty-pill">{{ ui.icon("spinner") }}In progress</span>
+                        <span class="ty-tick" title="Not marked as done">{{ ui.icon("tick-circle") }}</span>
+                    {% endif %}
+                </div>
+                <p class="ty-meta">
+                    <span>{{ ly.date_range }} (UK time)</span>
+                    <span class="ty-dot"></span>
+                    <span>United Kingdom</span>
+                    {% if ly.transactions %}
+                        <span class="ty-dot"></span>
+                        <a href="{{ view.transactions_href }}">{{ ly.transactions }}</a>
+                    {% endif %}
+                </p>
+            </div>
+            <div class="ty-deadline">
+                {{ ui.icon("calendar") }}
+                <div class="ty-deadline-text">
+                    <small>Online filing deadline</small>
+                    <strong>{{ ly.deadline }}</strong>
+                </div>
+            </div>
+        </div>
+        {% set banner_text = [view.banner, view.unconfirmed, ("Snapshot " ~ view.marked_at ~ ".") if view.marked_at else ""]|select|join(" ") %}
+        <p class="ty-banner-unconfirmed" title="{{ banner_text }}">{{ banner_text }}</p>
+        <section class="ty-card" aria-labelledby="ty-checklist">
+            <div class="ty-card-head">
+                <h2 id="ty-checklist">Checklist</h2>
+                <p>
+                    Review the items below for a more accurate tax report.
+                    <a href="/ready?tax_year={{ view.period.year }}">Ready to file: {{ view.checklist.status }}</a>
+                </p>
+            </div>
+            {% if ly.checklist %}
+                {% for group in ly.checklist[:3] %}
+                    {{ check_group(group) }}
+                {% endfor %}
+                {% if ly.checklist|length > 3 %}
+                    <details class="ty-check-more">
+                        <summary class="ty-check-more-toggle">
+                            <span class="ty-more-closed">Show {{ ly.checklist|length - 3 }} more</span>
+                            <span class="ty-more-open">Show fewer</span>
+                            {{ ui.icon("chevron-down") }}
+                        </summary>
+                        {% for group in ly.checklist[3:] %}
+                            {{ check_group(group) }}
+                        {% endfor %}
+                    </details>
+                {% endif %}
+            {% else %}
+                <div class="ty-check">
+                    <div class="ty-check-row">
+                        <span class="ty-check-icon ok">{{ ui.icon("tick") }}</span>
+                        <span class="ty-check-text">
+                            <strong>No open items</strong>
+                            <span>{{ view.checklist.summary }}</span>
+                        </span>
+                        <span></span>
+                    </div>
+                </div>
+            {% endif %}
+        </section>
+        <div class="ty-section-head">
+            <h2>Your figures</h2>
+            {% if view.period.kind == "tax" %}
+                <a href="/reports/bridge?tax_year={{ view.period.year }}">Reconcile with Koinly →</a>
+            {% endif %}
+        </div>
+        {% set fig = ly.figures %}
+        {% if ly.matching %}
+            <p class="banner ty-matching">
+                <strong>{{ ly.matching.title }}.</strong> {{ ly.matching.text }}
+            </p>
+        {% endif %}
+        <section class="ty-card ty-figures" aria-label="Your figures">
+            <a class="ty-fig main" href="{{ fig.capital_gains.href }}">
+                <span>
+                    <span class="ty-fig-label">Capital gains {{ ui.icon("info") }}</span>
+                    <span class="ty-fig-value {{ fig.capital_gains.tone }}">{{ fig.capital_gains.value }}</span>
+                    {% if fig.disposal_costs.value %}
+                        <span class="ty-fig-sub">Allowable cost of disposals (s104 / matched) <strong>{{ fig.disposal_costs.value }}</strong></span>
+                    {% endif %}
+                    {% if fig.capital_gains.usd %}<span class="ty-fig-sub">Koinly-matching, {{ fig.capital_gains.usd }}</span>{% endif %}
+                </span>
+                <span class="ty-chev">{{ ui.icon("chevron-right") }}</span>
+            </a>
+            <a class="ty-fig" href="{{ fig.income.href }}">
+                <span>
+                    <span class="ty-fig-label">Income {{ ui.icon("info") }}</span>
+                    <span class="ty-fig-value {{ fig.income.tone }}">{{ fig.income.value }}</span>
+                    {% if fig.income.usd %}<span class="ty-fig-sub">Koinly-matching, {{ fig.income.usd }}</span>{% endif %}
+                </span>
+                <span class="ty-chev">{{ ui.icon("chevron-right") }}</span>
+            </a>
+            <a class="ty-fig"
+               href="{{ fig.costs.href }}"
+               title="{{ view.notes.costs }}">
+                <span>
+                    <span class="ty-fig-label">Costs &amp; expenses {{ ui.icon("info") }}</span>
+                    <span class="ty-fig-value {{ fig.costs.tone }}">{{ fig.costs.value }}</span>
+                    {% if fig.costs.usd %}<span class="ty-fig-sub">Koinly-matching, {{ fig.costs.usd }}</span>{% endif %}
+                    {% for part in fig.costs.parts %}
+                        <span class="ty-fig-sub"
+                              title="{{ part.note }}">{{ part.label }} <strong>{{ part.value }}</strong></span>
+                    {% endfor %}
+                </span>
+                <span class="ty-chev">{{ ui.icon("chevron-right") }}</span>
+            </a>
+            <a class="ty-fig wide"
+               href="{{ fig.other_gains.href }}"
+               title="{{ view.notes.other_gains }}">
+                <span>
+                    <span class="ty-fig-label">Other gains (futures, derivatives etc) {{ ui.icon("info") }}</span>
+                    <span class="ty-fig-value {{ fig.other_gains.tone }}">{{ fig.other_gains.value }}</span>
+                    {% if fig.other_gains.usd %}<span class="ty-fig-sub">Koinly-matching, {{ fig.other_gains.usd }}</span>{% endif %}
+                </span>
+                <span class="ty-chev">{{ ui.icon("chevron-right") }}</span>
+            </a>
+            <a class="ty-fig wide"
+               href="{{ fig.gifts.href }}"
+               title="{{ view.notes.gifts }}">
+                <span>
+                    <span class="ty-fig-label">Gifts, donations &amp; lost assets {{ ui.icon("info") }}</span>
+                    <span class="ty-fig-value {{ fig.gifts.tone }}">{{ fig.gifts.value }}</span>
+                    {% if fig.gifts.usd %}<span class="ty-fig-sub">Koinly-matching, {{ fig.gifts.usd }}</span>{% endif %}
+                    {% if fig.gifts.count %}<span class="ty-fig-sub">{{ fig.gifts.count }}</span>{% endif %}
+                </span>
+                <span class="ty-chev">{{ ui.icon("chevron-right") }}</span>
+            </a>
+        </section>
+        {% if fig.gifts.count %}
+            <details class="ty-card ty-gift-rows" id="ty-gift-rows">
+                <summary class="ty-check-row">
+                    <span class="ty-check-icon pending">{{ ui.icon("info") }}</span>
+                    <span class="ty-check-text">
+                        <strong>Gifts, donations &amp; lost assets: {{ fig.gifts.count }}</strong>
+                        <span>{{ view.notes.gifts }}</span>
+                    </span>
+                    <span class="ty-chevron">{{ ui.icon("chevron-down") }}</span>
+                </summary>
+                <div class="ty-check-body">
+                    {% if ly.gift_rows %}
+                        <table class="ty-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Asset</th>
+                                    <th>Kind</th>
+                                    <th>Value</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in ly.gift_rows %}
+                                    <tr>
+                                        <td>{{ row.date }}</td>
+                                        <td>{{ row.asset }}</td>
+                                        <td>{{ row.kind }}</td>
+                                        <td>£{{ row.value }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    {% else %}
+                        <p>No gifts sent, donations or lost or stolen assets in this period.</p>
+                    {% endif %}
+                    <p>
+                        <a href="/reports/files/gifts.csv?{{ ly.query }}">Full gifts report (CSV), which also lists gifts received</a>
+                    </p>
+                </div>
+            </details>
+        {% endif %}
+        <section class="ty-card" aria-labelledby="ty-chart-title">
+            <div class="ty-chart-head">
+                <h2 id="ty-chart-title">Capital gains by month</h2>
+                <a href="{{ view.transactions_href }}">View transactions →</a>
+            </div>
+            {% if ly.chart %}
+                <div class="ty-chart">{{ ly.chart|safe }}</div>
+            {% else %}
+                <p class="ty-chart-empty">No capital gains in this period.</p>
+            {% endif %}
+            <div class="ty-hint">
+                {{ ui.icon("spark") }}
+                <p>Something look off? Open the checks page to see which transactions drive your gains.</p>
+                <a class="btn" href="/review">Review</a>
+            </div>
+        </section>
+        <div class="ty-section-head">
+            <h2>Reports</h2>
+            <a href="#previous-reports">Previous reports</a>
+        </div>
+        {% set rep = ly.reports %}
+        <section class="ty-card" aria-label="Reports">
+            <div class="ty-report-row">
+                <div>
+                    <strong>HMRC Summary Report</strong>
+                    <span>SA108 boxes and SA100 TR3 income for this year.</span>
+                </div>
+                {% if rep.top[0].href %}
+                    <a class="btn ty-pdf solid" href="{{ rep.top[0].href }}">{{ ui.icon("download") }}PDF</a>
+                {% else %}
+                    <span class="btn ty-pdf outline" aria-disabled="true" title="Coming soon">PDF</span>
+                {% endif %}
+            </div>
+            <div class="ty-report-row">
+                <div>
+                    <strong><a href="/reports/complete?{{ ly.query }}">Complete Tax Report</a></strong>
+                    <span>Your capital gains, income, transactions and assets in one PDF.</span>
+                </div>
+                {% if rep.top[1].href %}
+                    <a class="btn ty-pdf outline" href="{{ rep.top[1].href }}">{{ ui.icon("download") }}PDF</a>
+                {% else %}
+                    <span class="btn ty-pdf outline" aria-disabled="true" title="Coming soon">PDF</span>
+                {% endif %}
+            </div>
+            <div class="ty-more">
+                <h3>More reports</h3>
+                <div class="ty-more-grid">{% for item in rep.more %}{{ more_item(item) }}{% endfor %}</div>
+                {% if rep.extra %}
+                    <details class="ty-more-extra">
+                        <summary class="ty-more-toggle">Show {{ rep.extra|length }} more</summary>
+                        <div class="ty-more-grid">{% for item in rep.extra %}{{ more_item(item) }}{% endfor %}</div>
+                    </details>
+                {% endif %}
+            </div>
+        </section>
+        <div class="ty-section-head">
+            <h2>File your return</h2>
+        </div>
+        <div class="ty-file-grid">
+            <section class="ty-card ty-file-card">
+                <strong>File it yourself</strong>
+                <p>Import your reports into tax software, or attach them to your return.</p>
+                <a href="/enquiry?tax_year={{ view.period.year }}">Open filing guide →</a>
+            </section>
+            <section class="ty-card ty-file-card">
+                <strong>Share with your accountant</strong>
+                <p>Give them access to this portfolio instead of emailing files.</p>
+                <a href="/report/accountant.zip?tax_year={{ view.period.year }}">Download the accountant pack →</a>
+            </section>
+        </div>
+        <div class="ty-done">
+            <span>Finished with {{ view.period.label }}?</span>
             <form method="post" action="/reports/done">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="period" value="{{ view.period.kind }}">
                 <input type="hidden" name="tax_year" value="{{ view.period.year }}">
                 <input type="hidden" name="start" value="{{ view.period.start }}">
                 <input type="hidden" name="end" value="{{ view.period.end }}">
-                <button type="submit" class="btn primary">Mark as done</button>
+                <button type="submit" class="btn ghost">{{ ui.icon("tick") }}Mark as done</button>
             </form>
+            {% if view.basis %}<p class="fine">Mark as done saves the {{ view.basis }} figures.</p>{% endif %}
         </div>
-        <section class="card pad deadline">
-            <span class="muted">Online filing deadline</span>
-            <strong>{{ view.deadline }}</strong>
+        <details class="ty-card ty-tools">
+            <summary class="ty-check-row">
+                <span class="ty-check-icon pending">{{ ui.icon("settings") }}</span>
+                <span class="ty-check-text">
+                    <strong>Custom period and other tools</strong>
+                    <span>Loss ledgers, Koinly comparison, enquiry bundle.</span>
+                </span>
+                <span class="ty-chevron">{{ ui.icon("chevron-down") }}</span>
+            </summary>
+            <div class="ty-check-body">
+                <form method="get" action="/reports" class="filters">
+                    <input type="hidden" name="period" value="custom">
+                    <label>
+                        From
+                        <input name="start"
+                               value="{{ view.period.start if view.period.kind == 'custom' else '' }}">
+                    </label>
+                    <label>
+                        To
+                        <input name="end"
+                               value="{{ view.period.end if view.period.kind == 'custom' else '' }}">
+                    </label>
+                    <button type="submit" class="ghost">Custom period</button>
+                </form>
+                <ul>
+                    <li>
+                        <a href="/reports/ledgers?tax_year={{ view.period.year }}">Loss ledgers</a>
+                    </li>
+                    <li>
+                        <a href="/reports/compare?tax_year={{ view.period.year }}">Koinly comparison</a>
+                    </li>
+                    <li>
+                        <a href="/enquiry?tax_year={{ view.period.year }}">Enquiry bundle</a>
+                    </li>
+                </ul>
+            </div>
+        </details>
+        <section class="ty-card" id="previous-reports" aria-labelledby="ty-previous">
+            <div class="ty-card-head">
+                <h2 id="ty-previous">Previous reports</h2>
+                <p>Snapshots kept each time a period is marked as done.</p>
+            </div>
+            <table class="ty-table">
+                <thead>
+                    <tr>
+                        <th>When</th>
+                        <th>Period</th>
+                        <th>Capital gains</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.snapshots %}
+                        <tr>
+                            <td>{{ row.marked_at }}</td>
+                            <td>{{ row.label }}</td>
+                            <td>{{ row.figures.capital_gains }}</td>
+                            <td>Done</td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="4">No snapshots yet. Mark the year as done to keep one.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </section>
     </div>
-    <h2>Ready to file</h2>
-    <p>
-        <span class="status {{ view.checklist.status_class }}">{{ view.checklist.status }}</span>
-    </p>
-    <p>{{ view.checklist.summary }}</p>
-    <table>
-        <thead>
-            <tr>
-                <th>Category</th>
-                <th>Item</th>
-                <th>Page</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for row in view.checklist["items"] %}
-                <tr>
-                    <td>{{ row.category_label }}</td>
-                    <td>{{ row.name }}. {{ row.detail }}</td>
-                    <td><a href="{{ row.href }}">Open</a></td>
-                </tr>
-            {% else %}
-                <tr>
-                    <td colspan="3">No open items.</td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    <p><a href="/ready?tax_year={{ view.period.year }}">Open the checklist</a></p>
-    <h2>Figures</h2>
-    <div class="report-tiles">
-        <section class="card pad">
-            <span>Capital gains</span>
-            <strong>{{ view.figures.capital_gains }}</strong>
-        </section>
-        <section class="card pad">
-            <span>Other gains</span>
-            <strong>{{ view.figures.other_gains }}</strong>
-            <p class="fine">{{ view.notes.other_gains }}</p>
-        </section>
-        <section class="card pad">
-            <span>Income</span>
-            <strong>{{ view.figures.income }}</strong>
-        </section>
-        <section class="card pad">
-            <span>Costs and expenses</span>
-            <strong>{{ view.figures.costs }}</strong>
-        </section>
-        <section class="card pad">
-            <span>Gifts, donations and lost</span>
-            <strong>{{ view.figures.gifts }}</strong>
-            <p class="fine">{{ view.notes.gifts }}</p>
-        </section>
-    </div>
-    <h2>Capital gains by month</h2>
-    <div class="chart">
-        {% if view.chart %}
-            {{ view.chart|safe }}
-        {% else %}
-            <p>No capital gains in this period.</p>
-        {% endif %}
-    </div>
-    <p><a href="{{ view.transactions_href }}">View transactions</a></p>
-    <h2>Reports</h2>
-    <p class="banner">{{ view.banner }}</p>
-    <p>
-        <a href="/reports/complete?tax_year={{ view.period.year }}{% if view.period.kind == 'custom' %}&period=custom&start={{ view.period.start }}&end={{ view.period.end }}{% endif %}">Open the complete tax report</a>
-    </p>
-    <table>
-        <thead>
-            <tr>
-                <th>Report</th>
-                <th>Needed</th>
-                <th>Download</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for item in view.downloads %}
-                <tr>
-                    <td>{{ item.title }}</td>
-                    <td>{% if item.needed %}Yes{% else %}Optional{% endif %}</td>
-                    <td>
-                        {% for fmt in item.formats %}
-                            <a href="/reports/files/{{ item.slug }}.{{ fmt }}?tax_year={{ view.period.year }}{% if view.period.kind == 'custom' %}&period=custom&start={{ view.period.start }}&end={{ view.period.end }}{% endif %}">{{ fmt|upper }}</a>
-                        {% endfor %}
-                    </td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    <p class="fine">
-        Transaction history is also kept as the enquiry record.
-        <a href="/reports/ledgers?tax_year={{ view.period.year }}">Loss ledgers</a>.
-        <a href="/reports/compare?tax_year={{ view.period.year }}">Koinly comparison</a>.
-        <a href="/report/accountant.zip?tax_year={{ view.period.year }}">Accountant pack</a>.
-        <a href="/enquiry?tax_year={{ view.period.year }}">Enquiry bundle</a>.
-    </p>
-    <h2>Previous reports</h2>
-    <table>
-        <thead>
-            <tr>
-                <th>When</th>
-                <th>Period</th>
-                <th>Capital gains</th>
-                <th>Status</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for row in view.snapshots %}
-                <tr>
-                    <td>{{ row.marked_at }}</td>
-                    <td>{{ row.label }}</td>
-                    <td>{{ row.figures.capital_gains }}</td>
-                    <td>Done</td>
-                </tr>
-            {% else %}
-                <tr>
-                    <td colspan="4">No snapshots yet. Mark the year as done to keep one.</td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
 {% endblock body %}

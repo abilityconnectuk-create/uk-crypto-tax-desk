@@ -17,8 +17,9 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+from bittytax.web import report_files
 from bittytax.web.errors import DeskError
-from bittytax.web.report_files import bundle_figures
+from bittytax.web.report_files import bundle_figures, tile_costs, tile_gifts
 from bittytax.web.reports_desk import (
     filing_deadline,
     mark_done,
@@ -132,6 +133,89 @@ def test_tiles_keep_other_gains_apart_and_the_chart_is_monthly() -> None:
     assert filing_deadline(2026) == "31 January 2027"
 
 
+def test_the_costs_tile_is_fees_only_and_cost_basis_has_its_own_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(report_files, "_income_lines", lambda bundle: [{"expenses": "1.50"}])
+    monkeypatch.setattr(
+        report_files,
+        "futures_report",
+        lambda *args, **kwargs: {"trading_fees": "3.00", "funding_fees": "2.00", "rows": []},
+    )
+    bundle = {
+        "start": date(2025, 4, 6),
+        "end": date(2026, 4, 5),
+        "year": 2026,
+        "disposals": [
+            {
+                "date_iso": "2025-06-02",
+                "asset": "SAMPLE",
+                "gain": "20",
+                "cost": "100",
+                "fees": "2.50",
+            }
+        ],
+        "income_rows": [],
+        "rows": [
+            {"type": "Withdrawal", "date": "2025-06-03", "fee_value": "0.75", "wallet": "Sample"},
+            {"type": "Trade", "date": "2025-06-02", "fee_value": "9.00", "wallet": "Sample"},
+        ],
+        "pools": {},
+        "all_rows": [],
+    }
+    tile = tile_costs(bundle)
+    assert tile == {
+        "fees": "9.75",
+        "disposal_fees": "2.50",
+        "transfer_fees": "0.75",
+        "income_futures": "6.50",
+        "disposal_costs": "100.00",
+    }
+    assert bundle_figures(bundle)["costs"] == "109.00"
+
+
+def test_the_gifts_tile_counts_outgoing_rows_and_never_gifts_received() -> None:
+    def row(kind: str, value: str, **extra: str) -> Dict[str, str]:
+        base = {"type": kind, "date": "2025-07-01", "wallet": "Sample"}
+        base.update(extra)
+        if "buy_value" not in extra:
+            base.update({"sell_asset": "SAMPLE", "sell_value": value})
+        return base
+
+    bundle = {
+        "start": date(2025, 4, 6),
+        "end": date(2026, 4, 5),
+        "year": 2026,
+        "disposals": [],
+        "income_rows": [],
+        "rows": [
+            row("Gift-Sent", "10.00"),
+            row("Donation", "5.00"),
+            row("Charity-Sent", "2.00"),
+            row("Lost", "3.00"),
+            row("Stolen", "4.00"),
+            row("Gift-Sent", "0"),
+            row("Gift-Received", "", buy_asset="SAMPLE", buy_value="50.00"),
+            row(
+                "Gift-Received",
+                "",
+                buy_asset="SAMPLE-LP",
+                buy_value="70.00",
+                note="Koinly tag: Liquidity in",
+            ),
+        ],
+        "pools": {},
+        "all_rows": [],
+    }
+    tile = tile_gifts(bundle)
+    assert tile["total"] == "24.00"
+    assert tile["count"] == 6
+    assert sorted({line["kind"] for line in tile["rows"]}) == ["donation", "gift", "lost", "stolen"]
+    assert all(line["asset"] == "SAMPLE" for line in tile["rows"])
+    assert tile["rows"][5]["value"] == "0.00"
+    assert bundle_figures(bundle)["gifts"] == "142.00"
+
+
 def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     httpd: ThreadingHTTPServer = bind_server(tmp_path, 0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -149,11 +233,12 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
         complete_page = browser.get("/reports/complete?tax_year=2026")
         complete_csv = browser.get_bytes("/reports/files/complete.csv?tax_year=2026")
         ledgers = browser.get("/reports/ledgers?tax_year=2026")
+        home = browser.get("/?tax_year=2026")
     finally:
         httpd.shutdown()
         thread.join(timeout=5)
         httpd.server_close()
-    assert "Open the complete tax report" in page
+    assert "Complete Tax Report" in page
     assert "SA108 boxes" in complete_page
     assert "TR3 income" in complete_page
     assert "Capital gains disposals by asset" in complete_page
@@ -166,16 +251,36 @@ def test_the_reports_page_checklist_and_download(tmp_path: Path) -> None:
     assert b"\r" not in complete_csv
     assert b"Unconfirmed" in complete_csv
     assert b"SA108" in complete_csv
-    assert "2026/27 (Ongoing)" in page
+    assert "2026-27 tax year (Ongoing)" in page
+    assert page.count("<h1") == 1
+    assert '<p class="ty-banner-unconfirmed" title="Unconfirmed' in page
+    assert 'class="ty-year-menu"' in page
+    assert 'href="/reports?tax_year=2026"' in page
+    assert 'class="year-chip"' not in page
+    assert 'class="year-chip"' in home
+    assert 'aria-label="Tax year 2025/26"' in home
+    assert 'href="/?tax_year=2025"' in home
     assert "Mark as done" in page
     assert "Ready to file" in page
     assert "Capital gains" in page
     assert "Other gains" in page
-    assert "Costs and expenses" in page
-    assert "Gifts, donations and lost" in page
+    assert "Costs &amp; expenses" in page
+    assert "Gifts, donations &amp; lost assets" in page
     assert "View transactions" in page
     assert "Previous reports" in page
-    assert "31 January 2028" in page
+    assert "31 Jan 2028" in page
+    assert "Allowable cost of disposals (s104 / matched)" in page
+    assert "Fees and allowable expenses only" in page
+    assert "Network fees on transfers (disposal of fee token)" in page
+    assert "Already counted in gains as a small disposal; shown here for comparison" in page
+    assert "Gifts received are acquisitions and are not counted." in page
+    assert 'href="#ty-gift-rows"' in page
+    assert "No gifts sent, donations or lost or stolen assets in this period." in page
+    assert "2026-27 tax year" in page
+    assert "Your figures" in page
+    assert "Checklist" in page
+    assert "More pages" in page
+    assert "Desk settings" in page
     assert "Unconfirmed" in page
     assert "Done" in done
     assert b"\r" not in downloaded

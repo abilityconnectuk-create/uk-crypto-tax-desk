@@ -12,6 +12,7 @@
                 a tax rule of its own.
             </p>
             <p class="banner">{{ view.banner }}</p>
+            {% for note in view.mirror_notes %}<p class="banner ty-matching">{{ note }}</p>{% endfor %}
             {% if view.period %}
                 <p class="fine">Period {{ view.period.start }} to {{ view.period.end }}.</p>
             {% endif %}

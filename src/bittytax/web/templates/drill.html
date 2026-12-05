@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Drill-down</h1>
+            <p class="lede">From the capital gains total to each disposal. Figures: {{ view.basis }}.</p>
+        </div>
+    </div>
+    <section class="card pad">
+        <h2>Check</h2>
+        <p>
+            {{ view.check.count }} lines ({{ view.check.adjustments }} from adjustments) add to £{{ view.check.lines }}.
+            The capital gains total is £{{ view.check.shown }}.
+        </p>
+        {% if view.check.difference in ("0.00", "-0.00") %}
+            <p>They agree to the penny.</p>
+        {% else %}
+            <p>Difference £{{ view.check.difference }}, made up of:</p>
+            <ul>
+                <li>rounding each line to the penny: £{{ view.check.line_rounding }}</li>
+                <li>rounding the total to the penny: £{{ view.check.total_rounding }}</li>
+                <li>anything else: £{{ view.check.unexplained }}</li>
+            </ul>
+        {% endif %}
+    </section>
+    {% if view.adjustment_rows %}
+        <section class="card pad">
+            <h2>Adjustments in capital gains</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Adjustment</th>
+                        <th>Gain</th>
+                        <th>Note</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.adjustment_rows %}
+                        <tr>
+                            <td>{{ row.date or "No date" }}</td>
+                            <td>{{ row.asset }}</td>
+                            <td>£{{ row.gain }}</td>
+                            <td>{{ row.note }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% endif %}
+    <section class="card pad">
+        <h2>By matching rule</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Rule</th>
+                    <th>Disposals</th>
+                    <th>Gain</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in view.rules %}
+                    <tr>
+                        <td>{{ row.rule }}</td>
+                        <td>{{ row.count }}</td>
+                        <td>£{{ row.gain }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    <section class="card pad">
+        <h2>By asset</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Asset</th>
+                    <th>Disposals</th>
+                    <th>Gain</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in view.assets %}
+                    <tr>
+                        <td>
+                            <a href="/drill?tax_year={{ tax_year }}&amp;asset={{ row.asset|urlencode }}">{{ row.asset }}</a>
+                        </td>
+                        <td>{{ row.count }}</td>
+                        <td>£{{ row.gain }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% if view.asset %}
+        <section class="card pad">
+            <h2>{{ view.asset }} disposals</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Quantity</th>
+                        <th>Proceeds</th>
+                        <th>Cost</th>
+                        <th>Gain</th>
+                        <th>Rule</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.asset_rows %}
+                        <tr>
+                            <td>{{ row.date }}</td>
+                            <td>{{ row.quantity }}</td>
+                            <td>£{{ row.proceeds }}</td>
+                            <td>£{{ row.cost }}</td>
+                            <td>£{{ row.gain }}</td>
+                            <td>{{ row.rule }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% endif %}
+{% endblock %}

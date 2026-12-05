@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>What changed</h1>
+            <p class="lede">Figures now against the last time this tax year was marked done, and the desk events since then.</p>
+        </div>
+    </div>
+    <section class="card pad">
+        <h2>Figures</h2>
+        {% if view.status == "no snapshot" %}
+            <p>This tax year has not been marked done yet, so there is nothing to compare against.</p>
+        {% elif view.status == "unchanged" %}
+            <p>No change since it was marked done on {{ view.snapshot.marked_at }}.</p>
+        {% else %}
+            <p>Marked done on {{ view.snapshot.marked_at }}.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Figure</th>
+                        <th>Then</th>
+                        <th>Now</th>
+                        <th>Difference</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.figures %}
+                        <tr>
+                            <td>{{ row.figure.replace('_', ' ') }}</td>
+                            <td>{{ row.before }}</td>
+                            <td>{{ row.now }}</td>
+                            <td>{{ row.difference }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+    </section>
+    <section class="card pad">
+        <h2>Events since</h2>
+        {% if view.events %}
+            <ul>
+                {% for event in view.events %}<li>{{ event.at }} · {{ event.kind }} · {{ event.summary }} ({{ event.who }})</li>{% endfor %}
+            </ul>
+        {% else %}
+            <p>No events recorded since then.</p>
+        {% endif %}
+    </section>
+{% endblock %}

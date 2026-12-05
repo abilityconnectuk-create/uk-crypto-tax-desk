@@ -6,9 +6,11 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..config import config
+from . import koinly_reports as mirror_out
 from .complete_report import complete_csv as _complete_csv
 from .complete_report import complete_lines as _complete_plain_lines
 from .complete_report import complete_report as _complete_view
@@ -134,6 +136,26 @@ def load_bundle(
     }
 
 
+def with_mirror(bundle: Mapping[str, Any], root: Any) -> Dict[str, Any]:
+    """The bundle with the Koinly-matching rows for a whole 2024-25 or 2025-26 tax year.
+
+    Only the outputs Mark switched read ``mirror``: the SA108 and TR3 totals, the capital
+    gains, income, other gains, gifts and expenses reports, the HMRC summary and the complete
+    report. Any other period, a missing Koinly pack or a missing rate keeps the desk engine.
+    """
+    copy = dict(bundle)
+    year = int(bundle.get("year") or 0)
+    if root is None or (bundle.get("start"), bundle.get("end")) != period_bounds(year):
+        return copy
+    mirror = mirror_out.mirror_data(Path(root), year)
+    if mirror is None:
+        return copy
+    copy["mirror"] = mirror
+    copy["disposals"] = list(mirror["disposals"])
+    copy["valuation_method"] = mirror["method"]
+    return copy
+
+
 def bundle_figures(bundle: Mapping[str, Any]) -> Dict[str, str]:
     """The five tiles. Other gains are not added to capital gains."""
     capital = sum((money(row.get("gain")) for row in bundle.get("disposals") or []), Decimal(0))
@@ -184,6 +206,8 @@ def build_table(slug: str, bundle: Mapping[str, Any]) -> Dict[str, Any]:
     if builder is None:
         raise DeskError("That report is not on this desk.")
     headers, rows, extra = builder(bundle)
+    if bundle.get("mirror") and slug not in _MIRRORED:
+        extra = [mirror_out.ENGINE] + list(extra)
     return {
         "slug": slug,
         "headers": headers,
@@ -228,6 +252,8 @@ def gains_by_month(bundle: Mapping[str, Any]) -> List[Tuple[str, Decimal]]:
 
 
 def _capital(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.capital_table(bundle["mirror"])
     rows = []
     for row in bundle.get("disposals") or []:
         rule = str(row.get("matching_rule") or matching_rule(str(row.get("disposal_type") or "")))
@@ -251,6 +277,8 @@ def _capital(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], Lis
 
 
 def _income(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.income_table(bundle["mirror"])
     headers = ["date", "asset", "tag", "amount", "expenses", "tr3_box", "description"]
     rows = []
     total = Decimal(0)
@@ -279,6 +307,8 @@ def _income(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List
 
 
 def _other(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.other_table(bundle["mirror"])
     headers = ["date", "asset", "kind", "amount", "capital_gains", "note"]
     rows = []
     for line in _other_lines(bundle):
@@ -296,6 +326,8 @@ def _other(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[
 
 
 def _gifts(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.gifts_table(bundle["mirror"])
     headers = ["date", "asset", "kind", "value", "disposed", "note"]
     return headers, _gift_rows(bundle), [_NOT_DISPOSED]
 
@@ -314,6 +346,8 @@ def _holdings(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], Li
 
 
 def _expenses(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], List[str]]:
+    if bundle.get("mirror"):
+        return mirror_out.costs_table(bundle["mirror"])
     headers = ["date", "asset", "wallet", "amount", "note"]
     rows = []
     for row in bundle.get("rows") or []:
@@ -447,6 +481,8 @@ _BUILDERS = {
 
 
 def _hmrc_lines(bundle: Mapping[str, Any]) -> List[str]:
+    if bundle.get("mirror"):
+        return mirror_out.hmrc_lines(bundle["mirror"], note_list(int(bundle.get("year") or 0)))
     lines = note_list(int(bundle.get("year") or 0), ["HMRC summary. SA108 and TR3."])
     for box, label, amount in _sa108_totals(bundle):
         lines.append(f"SA108 box {box} {label}: {amount}")
@@ -500,6 +536,7 @@ def _complete(bundle: Mapping[str, Any]) -> Tuple[List[str], List[List[str]], Li
 
 
 _BUILDERS["complete"] = _complete
+_MIRRORED = {"capital-gains", "income", "other-gains", "gifts", "expenses", "complete"}
 
 
 def _wallet_lines(bundle: Mapping[str, Any]) -> List[str]:
@@ -532,6 +569,8 @@ def _wallet_lines(bundle: Mapping[str, Any]) -> List[str]:
 
 
 def _sa108_totals(bundle: Mapping[str, Any]) -> List[Tuple[str, str, str]]:
+    if bundle.get("mirror"):
+        return mirror_out.sa108_totals(bundle["mirror"])
     disposals = list(bundle.get("disposals") or [])
     report = {"summary": _summary_from(disposals), "disposals": disposals}
     view = sa108_view(report, int(bundle.get("year") or 0))
@@ -592,12 +631,16 @@ def _summary_from(disposals: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
 
 
 def _income_lines(bundle: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+    if bundle.get("mirror"):
+        return list(mirror_out.income_lines(bundle["mirror"]))
     report = {"income": {"rows": list(bundle.get("income_rows") or [])}}
     schedule = build_schedule(report, bundle.get("rows") or [], int(bundle.get("year") or 0))
     return list(schedule.get("rows") or [])
 
 
 def _other_lines(bundle: Mapping[str, Any]) -> List[Dict[str, str]]:
+    if bundle.get("mirror"):
+        return [dict(row) for row in bundle["mirror"]["other"]]
     capital = Decimal(0)
     futures = futures_report(
         list(bundle.get("rows") or []), capital, False, int(bundle.get("year") or 0)
@@ -678,6 +721,110 @@ def _costs(bundle: Mapping[str, Any]) -> Decimal:
     futures = futures_report(list(bundle.get("rows") or []), Decimal(0), False)
     total += money(futures.get("trading_fees")) + money(futures.get("funding_fees"))
     return total
+
+
+_TRANSFER_TYPES = frozenset(
+    {"withdrawal", "deposit", "crypto_withdrawal", "crypto_deposit", "transfer"}
+)
+
+
+def _fee_parts(bundle: Mapping[str, Any]) -> Dict[str, Decimal]:
+    """Fees split three ways for the costs tile. No disposal cost basis.
+
+    ``disposal_fees`` are fees on disposals. ``transfer_fees`` are network fees on transfer
+    rows; each is already in the gains as a small disposal of the fee token and is shown for
+    comparison with Koinly only. ``income_futures`` are income expenses plus futures trading
+    and funding fees. Trade and sell fees sit in disposal fees, so only transfer rows are read
+    from ``rows``.
+    """
+    disposal_fees = sum(
+        (money(row.get("fees")) for row in bundle.get("disposals") or []), Decimal(0)
+    )
+    income_futures = sum(
+        (money(row.get("expenses") or row.get("fees")) for row in _income_lines(bundle)),
+        Decimal(0),
+    )
+    futures = futures_report(list(bundle.get("rows") or []), Decimal(0), False)
+    income_futures += money(futures.get("trading_fees")) + money(futures.get("funding_fees"))
+    transfer_fees = Decimal(0)
+    for row in bundle.get("rows") or []:
+        if str(row.get("type") or "").casefold() in _TRANSFER_TYPES:
+            transfer_fees += money(row.get("fee_value") or row.get("fees"))
+    return {
+        "disposal_fees": disposal_fees,
+        "transfer_fees": transfer_fees,
+        "income_futures": income_futures,
+    }
+
+
+def _fees_only(bundle: Mapping[str, Any]) -> Decimal:
+    """The costs tile total: the three fee parts added together, without disposal cost."""
+    return sum(_fee_parts(bundle).values(), Decimal(0))
+
+
+def tile_costs(bundle: Mapping[str, Any]) -> Dict[str, str]:
+    """Display figures for the tax year page: the fees total, its three parts and cost basis.
+
+    These figures are for display only; they are not used by exports or the done
+    snapshot.
+    """
+    parts = _fee_parts(bundle)
+    disposal_costs = Decimal(0)
+    for row in bundle.get("disposals") or []:
+        disposal_costs += money(row.get("cost"))
+    return {
+        "fees": pence(sum(parts.values(), Decimal(0))),
+        "disposal_fees": pence(parts["disposal_fees"]),
+        "transfer_fees": pence(parts["transfer_fees"]),
+        "income_futures": pence(parts["income_futures"]),
+        "disposal_costs": pence(disposal_costs),
+    }
+
+
+_GIFT_TILE_TYPES = {
+    "gift-sent": "gift",
+    "donation": "donation",
+    "charity-sent": "donation",
+    "lost": "lost",
+    "stolen": "stolen",
+}
+
+
+def _gift_tile_kind(row: Mapping[str, Any]) -> str:
+    """Gift sent, donation, lost or stolen, for the tile only. Received rows never count."""
+    row_type = str(row.get("type") or "").casefold()
+    if row_type in _GIFT_TILE_TYPES:
+        return _GIFT_TILE_TYPES[row_type]
+    if "received" in row_type or row.get("buy_asset") or row.get("buy_value"):
+        return ""
+    if not (row.get("sell_asset") or row.get("sell_value")):
+        return ""
+    kind = _gift_kind(row)
+    return kind if kind in {"gift", "donation", "lost", "stolen"} else ""
+
+
+def tile_gifts(bundle: Mapping[str, Any]) -> Dict[str, Any]:
+    """Display figures for the gifts tile: outgoing gifts, donations, lost and stolen only.
+
+    Not used by exports or the done snapshot. Gifts received are acquisitions and are left out.
+    """
+    rows: List[Dict[str, str]] = []
+    total = Decimal(0)
+    for row in bundle.get("rows") or []:
+        kind = _gift_tile_kind(row)
+        if not kind:
+            continue
+        value = money(row.get("sell_value") or row.get("value"))
+        total += value
+        rows.append(
+            {
+                "date": _day(row),
+                "asset": str(row.get("sell_asset") or row.get("asset") or ""),
+                "kind": kind,
+                "value": pence(value),
+            }
+        )
+    return {"total": pence(total), "count": len(rows), "rows": rows}
 
 
 def _pool_side(point: str, as_of: str, assets: Sequence[Mapping[str, Any]]) -> List[List[str]]:

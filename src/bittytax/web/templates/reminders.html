@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block body %}
+    <div class="page-head">
+        <div>
+            <h1>Reminders</h1>
+            <p class="lede">
+                Filing and loss-claim dates for each tax year. These show on this desk only; nothing is sent anywhere.
+            </p>
+        </div>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>What</th>
+                <th>Due</th>
+                <th>Days left</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr class="reminder-{{ row.state }}">
+                    <td>{{ row.what }}</td>
+                    <td>{{ row.label }}</td>
+                    <td>{{ row.days }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p class="fine">
+        Whether a loss claim or a Real Time Transaction return is needed is for Mark and the accountant to decide.
+    </p>
+{% endblock %}

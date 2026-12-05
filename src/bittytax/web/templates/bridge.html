@@ -1,0 +1,334 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% block body %}
+    {% macro drill(rows, caption) %}
+        {% if rows %}
+            <details class="br-drill">
+                <summary>{{ caption }}</summary>
+                <table class="ty-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Asset</th>
+                            <th>Qty</th>
+                            <th>Type</th>
+                            <th>Value</th>
+                            <th>Likely cause</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            <tr>
+                                <td>{{ row.date }}</td>
+                                <td>{{ row.asset }}</td>
+                                <td>{{ row.quantity }}</td>
+                                <td>{{ row.type }}</td>
+                                <td>£{{ row.value }}</td>
+                                <td>{{ row.cause }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </details>
+        {% endif %}
+    {% endmacro %}
+    <div class="ty-page br-page">
+        <div class="ty-head">
+            <div class="ty-head-main">
+                <h1 class="br-title">Reconcile with Koinly · {{ view.label }}</h1>
+                <p class="ty-meta">
+                    <a href="/reports?tax_year={{ view.year }}">Back to the {{ view.label }} tax year</a>
+                    <span class="ty-dot"></span>
+                    <span>Read only. This page never edits a desk or Koinly figure.</span>
+                    <span class="ty-dot"></span>
+                    <span>Bridge lines version {{ view.version }}</span>
+                </p>
+            </div>
+        </div>
+        {% for problem in view.problems %}<p class="ty-banner-unconfirmed">{{ problem }}</p>{% endfor %}
+        <section class="ty-card" aria-labelledby="br-tiles">
+            <div class="ty-card-head">
+                <h2 id="br-tiles">Desk and Koinly side by side</h2>
+                {% if view.reference.loaded %}
+                    <p>
+                        Koinly as signed off, in US dollars, converted at £{{ view.reference.rate }} per US$1{% if view.reference.rate_label %} ({{ view.reference.rate_label }}){% endif %}. The pound figures are indicative, not tax.
+                        {% if view.reference.signed_off %}Signed off: {{ view.reference.signed_off }}.{% endif %}
+                    </p>
+                {% else %}
+                    <p>Koinly reference not loaded. The desk side is shown on its own.</p>
+                {% endif %}
+            </div>
+            <table class="ty-table br-tiles">
+                <thead>
+                    <tr>
+                        <th>Tile</th>
+                        <th>Desk (£)</th>
+                        {% if view.reference.loaded %}
+                            <th>Koinly as signed off (US$)</th>
+                            <th>Koinly, indicative (£)</th>
+                            <th>Koinly minus desk (£, indicative)</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for tile in view.tiles %}
+                        <tr>
+                            <td>{{ tile.title }}</td>
+                            <td>{{ tile.desk }}</td>
+                            {% if view.reference.loaded %}
+                                <td>{{ tile.koinly_usd }}</td>
+                                <td>{{ tile.koinly_gbp }}</td>
+                                <td>{{ tile.difference }}</td>
+                            {% endif %}
+                        </tr>
+                        {% if tile.key == "costs" %}
+                            {% for part in view.cost_parts %}
+                                <tr class="br-subline">
+                                    <td>
+                                        {{ part.title }}
+                                        {% if part.note %}<span>({{ part.note }})</span>{% endif %}
+                                    </td>
+                                    <td>{{ part.desk }}</td>
+                                    {% if view.reference.loaded %}
+                                        <td></td>
+                                        <td></td>
+                                        <td></td>
+                                    {% endif %}
+                                </tr>
+                            {% endfor %}
+                        {% endif %}
+                    {% endfor %}
+                    {% if view.reference.net_usd %}
+                        <tr>
+                            <td>Koinly net as signed off</td>
+                            <td></td>
+                            <td>{{ view.reference.net_usd }}</td>
+                            <td></td>
+                            <td></td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </section>
+        {% if view.mirror.enabled %}
+            <section class="ty-card br-mirror">
+                <div class="ty-card-head">
+                    <h2>Koinly-matching figures</h2>
+                </div>
+                <p class="br-note">
+                    Default for {{ view.label }}: Koinly's own type, tag, value and gain per row, in US dollars, from the Koinly export. Desk records are not changed. Not signed off.
+                </p>
+                {% if view.mirror.ready %}
+                    <table class="ty-table br-tiles">
+                        <thead>
+                            <tr>
+                                <th>Tile</th>
+                                <th>Koinly-matching (US$)</th>
+                                <th>Koinly as signed off (US$)</th>
+                                <th>Unexplained (US$)</th>
+                                <th>Koinly-matching (£, Bank of England daily rate per row)</th>
+                                <th>Cross-check (£, one rate for the year)</th>
+                                <th>Unexplained (£, one rate, indicative)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in view.mirror.rows %}
+                                <tr>
+                                    <td>{{ row.title }}</td>
+                                    <td>{{ row.mirror_usd }}</td>
+                                    <td>{{ row.koinly_usd }}</td>
+                                    <td>{{ row.gap_usd }}</td>
+                                    <td>{{ row.mirror_gbp }}</td>
+                                    <td>{{ row.indicative_gbp }}</td>
+                                    <td>{{ row.gap_gbp }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    <p class="br-note">
+                        Pounds: each Koinly row is converted at the {{ view.mirror.rates.text }} on its own date (the previous business day on weekends and bank holidays), then summed.
+                        {% if view.mirror.rates.source %}Rates file: {{ view.mirror.rates.source }}.{% endif %}
+                    </p>
+                    {% if view.mirror.rates.gaps %}<p class="br-note">{{ view.mirror.rates.gaps }}</p>{% endif %}
+                    {% if view.mirror.adjustments %}
+                        <p class="br-note">Koinly changes made after the export, included above:</p>
+                        <ul class="br-groups">
+                            {% for item in view.mirror.adjustments %}
+                                <li>{{ item.label }}: {{ item.usd }} ({{ item.tiles }}). {{ item.source }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                    {% if view.mirror.why %}<p class="br-note">{{ view.mirror.why }}</p>{% endif %}
+                {% else %}
+                    <p class="br-cannot">{{ view.mirror.why }}</p>
+                {% endif %}
+            </section>
+        {% endif %}
+        {% for section in view.sections %}
+            <details class="ty-card br-section"
+                     {% if section.letter in ["C", "D", "F"] %}open{% endif %}>
+                <summary class="ty-check-row">
+                    <span class="br-letter">{{ section.letter }}</span>
+                    <span class="ty-check-text">
+                        <strong>{{ section.title }}</strong>
+                    </span>
+                    <span class="ty-chevron">{{ ui.icon("chevron-down") }}</span>
+                </summary>
+                {% if section.letter == "F" %}
+                    <div class="br-body">
+                        <p>Koinly (indicative pounds) minus the live desk, per tile. Nothing is taken off.</p>
+                        {% if view.remainder.ready %}
+                            <table class="ty-table br-remainder">
+                                <thead>
+                                    <tr>
+                                        <th>Tile</th>
+                                        <th>Unexplained remainder (£, indicative)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in view.remainder.rows %}
+                                        <tr>
+                                            <td>{{ row.title }}</td>
+                                            <td>{{ row.value }}</td>
+                                        </tr>
+                                        {% if row.key == "costs" %}
+                                            {% for part in view.remainder.costs_split %}
+                                                <tr class="br-subline">
+                                                    <td>
+                                                        {{ part.title }} on the desk: {{ part.desk }}
+                                                        {% if part.note %}<span>({{ part.note }})</span>{% endif %}
+                                                    </td>
+                                                    <td>Remainder without it: {{ part.without }}</td>
+                                                </tr>
+                                            {% endfor %}
+                                        {% endif %}
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                            <h3 class="br-subhead">
+                                {% if view.mirror.enabled %}Improvements on Koinly, for Mark to decide:{% endif %}
+                                Effect of rulings, live desk to ruled desk
+                            </h3>
+                            {% if view.mirror.enabled %}
+                                <p class="br-note">Shown with their £ effects and applied to no figure. Mark decides each one.</p>
+                            {% endif %}
+                            {% if view.remainder.effects.lines %}
+                                <p class="br-note">
+                                    Each effect is the ruled desk minus the live desk, measured on its own against the live desk on an isolated copy. Not signed off.
+                                </p>
+                                <table class="ty-table br-effects">
+                                    <thead>
+                                        <tr>
+                                            <th>Line</th>
+                                            {% for tile in view.tiles %}<th>{{ tile.title }}</th>{% endfor %}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for line in view.remainder.effects.lines %}
+                                            <tr>
+                                                <td>{{ line.title }}</td>
+                                                {% for cell in line.cells %}<td>{{ cell }}</td>{% endfor %}
+                                            </tr>
+                                        {% endfor %}
+                                        <tr class="br-sum">
+                                            <td>Sum of effects</td>
+                                            {% for cell in view.remainder.effects.sum %}<td>{{ cell }}</td>{% endfor %}
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                {% if view.remainder.effects.unassigned %}
+                                    <p class="br-note">Effects with no tile, not in the sums: {{ view.remainder.effects.unassigned }}.</p>
+                                {% endif %}
+                                <table class="ty-table br-ruled">
+                                    <thead>
+                                        <tr>
+                                            <th>Tile</th>
+                                            <th>Koinly minus ruled desk (£, indicative) = remainder minus sum of effects</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for row in view.remainder.effects.ruled %}
+                                            <tr>
+                                                <td>{{ row.title }}</td>
+                                                <td>{{ row.value }} = {{ row.remainder }} minus {{ row.sum }}</td>
+                                            </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            {% else %}
+                                <p class="br-note">No effects loaded yet.</p>
+                            {% endif %}
+                            {% if view.remainder.pending %}
+                                <p class="br-note">{{ view.remainder.pending }} line(s) above are not yet run.</p>
+                            {% endif %}
+                        {% else %}
+                            <p class="br-cannot">Unexplained remainder: {{ view.remainder.text }} ({{ view.remainder.why }}).</p>
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <table class="ty-table br-lines">
+                        <thead>
+                            <tr>
+                                <th>Line</th>
+                                <th>£ effect</th>
+                                <th>Rows</th>
+                                <th>HMRC ref</th>
+                                <th>Status</th>
+                                <th>Who ruled</th>
+                                <th>Verdict</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for line in section.lines %}
+                                <tr id="br-{{ line.id }}">
+                                    <td class="br-line">
+                                        <strong>{{ line.title }}</strong>
+                                        <span>{{ line.detail }}</span>
+                                        {% if line.id == "b-rate" and view.reference.loaded %}
+                                            <span>Rate used: £{{ view.reference.rate }} per US$1. {{ view.reference.rate_label }}</span>
+                                        {% endif %}
+                                        {% if line.value %}<span>Gross value: <strong>{{ line.value }}</strong></span>{% endif %}
+                                        {% if line.parts %}
+                                            <ul class="br-groups">
+                                                {% for part in line.parts %}<li>{{ part.label }}: {{ part.value }}</li>{% endfor %}
+                                            </ul>
+                                        {% endif %}
+                                        {% if line.source %}<span>Source: {{ line.source }}</span>{% endif %}
+                                        {% if line.groups %}
+                                            <ul class="br-groups">
+                                                {% for group in line.groups %}
+                                                    <li>{{ group.direction }}, typed {{ group.type }}: {{ group.count }} rows, {{ group.value }}</li>
+                                                {% endfor %}
+                                            </ul>
+                                        {% endif %}
+                                        {% if line.kind == "review_primary" %}
+                                            {% if view.review.zero_count != "0" %}
+                                                <span>Run 5's rule also counts {{ view.review.zero_count }} row(s) with no value, kept out here; with them the count is {{ view.review.run_equivalent }}.</span>
+                                            {% endif %}
+                                            {{ drill(line.rows, "Top " ~ line.rows|length ~ " rows by size") }}
+                                        {% elif line.kind == "untagged" %}
+                                        {% else %}
+                                            {{ drill(line.rows, "Show " ~ line.rows|length ~ " rows") }}
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ line.effect }}</td>
+                                    <td>{{ line.count }}</td>
+                                    <td>{{ line.refs|join(", ") }}</td>
+                                    <td>{{ line.status }}</td>
+                                    <td>{{ line.who }}</td>
+                                    <td class="br-verdict">{{ line.verdict }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% if section.letter == "C" and view.review.difference %}
+                        <p class="br-note br-difference">{{ view.review.difference }}</p>
+                    {% endif %}
+                {% endif %}
+            </details>
+        {% endfor %}
+        <p class="ty-banner-unconfirmed">
+            Verdicts (Koinly error, desk gap or agreed difference) are set later by Tilly, only with Mark's yes. Status stays "confirmed: false" until Tilly and Mark confirm.
+        </p>
+    </div>
+{% endblock %}

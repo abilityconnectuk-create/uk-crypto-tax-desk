@@ -28,6 +28,40 @@
             <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
         {% elif name == "close" %}
             <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        {% elif name == "chat" %}
+            <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "spark" %}
+            <path d="M12 4v4M12 16v4M4 12h4M16 12h4M7 7l2 2M15 15l2 2M17 7l-2 2M9 15l-2 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "card" %}
+            <rect x="3.5" y="6" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M3.5 10h17M7 14.5h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "info" %}
+            <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M12 11v5M12 8h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "calendar" %}
+            <rect x="4" y="5.5" width="16" height="14.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M8 3.5v4M16 3.5v4M4 10h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "download" %}
+            <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "chevron-down" %}
+            <path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "chevron-right" %}
+            <path d="m10 7 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "warn" %}
+            <path d="M12 4.5 20.5 19h-17z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M12 10v4M12 16.5h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "spinner" %}
+            <circle cx="12" cy="12" r="7.5" stroke-dasharray="2.5 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "tick-circle" %}
+            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M8.5 12.2 11 14.5l4.5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "tick" %}
+            <path d="M5.5 12.5 10 17l8.5-9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "sidebar" %}
+            <rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        {% elif name == "arrow-right" %}
+            <path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
         {% else %}
             <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6" />
         {% endif %}
@@ -88,7 +122,7 @@
             Status <span class="status {% if row.status == 'clear' %}ok{% else %}amber{% endif %}">{{ row.status }}</span>
         </p>
         {% if row.tag %}<p>DeFi tag {{ row.tag }}</p>{% endif %}
-        <p class="banner">A confirmed DeFi tag can change the calculator type. Rebasing stays with the accountant.</p>
+        <p class="banner">A confirmed DeFi tag can change the calculator type. Rebasing is left for Mark to decide (his accountant does not check the figures).</p>
         {% if row.tag_note %}<p>{{ row.tag_note }}</p>{% endif %}
         <form class="stack"
               method="post"
@@ -250,3 +284,27 @@
         {% endif %}
     </article>
 {%- endmacro %}
+{% macro estimate_table(side, allowance) %}
+    <table>
+        <tbody>
+            <tr>
+                <th>Taxable gain</th>
+                <td>{{ side.taxable_gain | gbp }}</td>
+            </tr>
+            <tr>
+                <th>Capital gains tax, basic rate ({{ side.basic_rate }})</th>
+                <td>{{ side.cgt_basic | gbp }}</td>
+            </tr>
+            <tr>
+                <th>Capital gains tax, higher rate ({{ side.higher_rate }})</th>
+                <td>{{ side.cgt_higher | gbp }}</td>
+            </tr>
+            {% if allowance %}
+                <tr>
+                    <th>Annual exempt amount</th>
+                    <td>{{ allowance | gbp }}</td>
+                </tr>
+            {% endif %}
+        </tbody>
+    </table>
+{% endmacro %}

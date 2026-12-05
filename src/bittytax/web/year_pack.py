@@ -15,7 +15,7 @@ from .errors import DeskError
 from .events import read_events
 from .koinly_compare import compare_desk, comparison_csv, has_imports
 from .loss_ledgers import capital_ledger_for, miscellaneous_for, schedule_claims
-from .report_files import DOWNLOADS, formats_for, load_bundle, render_download
+from .report_files import DOWNLOADS, formats_for, load_bundle, render_download, with_mirror
 from .reports_desk import resolve_period
 from .rules import config_root, load_rules, slug_for
 
@@ -64,7 +64,7 @@ def _reports(desk: Any, tax_year: int, today: date) -> Dict[str, bytes]:
     files: Dict[str, bytes] = {}
     try:
         period = resolve_period(today, str(tax_year))
-        bundle = load_bundle(desk, period["start"], period["end"], tax_year)
+        bundle = with_mirror(load_bundle(desk, period["start"], period["end"], tax_year), desk.root)
     except PACK_ERRORS as exc:
         files["reports/note.txt"] = f"The reports could not be built. {exc}\n".encode("utf-8")
         return files

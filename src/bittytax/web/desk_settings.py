@@ -22,6 +22,7 @@ from .backup import backup_now
 from .errors import DeskError
 from .events import append_event
 from .koinly_csv import report_body
+from .nav import HIDEABLE, clean_hidden
 from .rules import list_rule_years, load_rules
 from .tx_store import load_dust, save_dust
 
@@ -94,6 +95,7 @@ def load_settings(root: Path) -> Dict[str, Any]:
     merged["reports_stale"] = bool(merged.get("reports_stale"))
     merged["other_gains_as_capital"] = bool(merged.get("other_gains_as_capital"))
     merged["compact_small"] = bool(merged.get("compact_small"))
+    merged["hidden_pages"] = clean_hidden(merged.get("hidden_pages") or [])
     merged["usd_gbp_rates_csv"] = str(merged.get("usd_gbp_rates_csv") or "").strip()
     return merged
 
@@ -148,6 +150,9 @@ def save_display(root: Path, form: Mapping[str, str], who: str) -> None:
         ),
         "time_format": _choice(form.get("time_format", ""), TIME_FORMATS, "Choose a time format."),
         "compact_small": form.get("compact_small") == "yes",
+        "hidden_pages": clean_hidden(
+            name for name, _label in HIDEABLE if form.get(f"hide_{name}") == "yes"
+        ),
     }
     _save_updates(root, who, updates)
 
@@ -407,6 +412,16 @@ def usd_gbp_on_or_before(
     return None, ""
 
 
+def rates_file_path(root: Path, text: str) -> Path:
+    """The USD to GBP rates file named in the settings, relative to the data folder."""
+    return _rates_path(root, text)
+
+
+def read_rates_file(path: Path) -> Dict[str, Decimal]:
+    """GBP per USD by date from a local rates file. Raises DeskError when it cannot be read."""
+    return _csv_rates(path)
+
+
 def _rates_path(root: Path, text: str) -> Path:
     path = Path(text).expanduser()
     return path if path.is_absolute() else root / path
@@ -568,6 +583,7 @@ def _write_settings(root: Path, settings: Mapping[str, Any]) -> None:
 
 def _defaults() -> Dict[str, Any]:
     values: Dict[str, Any] = {
+        "hidden_pages": [],
         "base_currency": "GBP",
         "koinly_currency": "USD",
         "home_country": "UK",

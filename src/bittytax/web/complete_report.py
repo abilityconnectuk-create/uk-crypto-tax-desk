@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Dict, List, Mapping, Sequence
 
+from .koinly_reports import BOX_18
 from .report_io import money, note_list, pence
 from .sa108 import method_statement_text
 
@@ -43,15 +44,27 @@ def complete_report(
         }
         for row in other
     ]
+    mirror = bundle.get("mirror")
+    extra = [SEPARATE, "These figures are not SA108 crypto boxes."]
+    box_18 = {"box": "18", "label": "Expenses", "amount": pence(fees)}
+    if mirror:
+        extra = list(mirror["notes"]) + [
+            "Other gains below are Koinly external gains. As in Koinly, they are already"
+            " included in the capital gains boxes.",
+            "End-of-year holdings are from the desk engine, not Koinly-matching: the Koinly"
+            " exports have no holdings report.",
+        ]
+        box_18 = {"box": "18", "label": "Expenses. " + BOX_18, "amount": ""}
     return {
         "title": "Complete tax report",
         "year": year,
         "period": _period_label(bundle),
-        "notes": note_list(year, [SEPARATE, "These figures are not SA108 crypto boxes."]),
+        "notes": note_list(year, extra),
+        "mirror_notes": extra if mirror else [],
         "sa108": [{"box": box, "label": label, "amount": amount} for box, label, amount in sa108],
         "tr3": [
             {"box": "17", "label": "Other UK income", "amount": pence(gross)},
-            {"box": "18", "label": "Expenses", "amount": pence(fees)},
+            box_18,
             {"box": "21", "label": _BOX_21, "amount": ""},
         ],
         "allowance_note": _ALLOWANCE,
@@ -100,8 +113,9 @@ def complete_lines(
         for row in group["rows"]:
             lines.append(f"{row['date']} {row['asset']} {row['amount']}")
     lines.append("Other gains")
-    lines.append(SEPARATE)
-    lines.append("These figures are not SA108 crypto boxes.")
+    if not bundle.get("mirror"):
+        lines.append(SEPARATE)
+        lines.append("These figures are not SA108 crypto boxes.")
     for row in report["other_gains"]:
         lines.append(f"{row['date']} {row['asset']} {row['kind']} {row['amount']}")
     lines.append("End-of-year holdings")
@@ -122,6 +136,7 @@ def complete_table(
 ) -> Dict[str, Any]:
     """Flattened table for CSV. Notes include the unconfirmed banner."""
     report = complete_report(bundle, sa108, income, other)
+    other_note = "Included in capital gains, as in Koinly." if bundle.get("mirror") else SEPARATE
     rows: List[List[str]] = []
     for row in report["sa108"]:
         rows.append(["SA108", row["box"], "", "", row["label"], row["amount"]])
@@ -154,7 +169,7 @@ def complete_table(
             )
     for row in report["other_gains"]:
         rows.append(
-            ["Other gains", row["kind"], row["date"], row["asset"], SEPARATE, row["amount"]]
+            ["Other gains", row["kind"], row["date"], row["asset"], other_note, row["amount"]]
         )
     for row in report["holdings_end"]:
         rows.append(
@@ -172,7 +187,9 @@ def complete_table(
         "headers": list(_HEADERS),
         "rows": rows,
         "notes": list(report["notes"]),
-        "extra": [SEPARATE, "These figures are not SA108 crypto boxes."],
+        "extra": (
+            [] if bundle.get("mirror") else [SEPARATE, "These figures are not SA108 crypto boxes."]
+        ),
     }
 
 

@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote, urlparse
 import jinja2
 
 from ..report import ReportLog
-from . import DEFAULT_TAX_YEAR, calc_jobs
+from . import DEFAULT_TAX_YEAR, calc_jobs, losses_http
 from .accountant_pack import build_zip
 from .allocation_desk import claim_codes, link_manually, mark_negligible
 from .auth import (
@@ -47,13 +47,15 @@ from .convert import allowed_types
 from .cost_basis import trace_rows
 from .dashboard import tax_year_containing
 from .defi_apply import pending_preview
-from .desk_settings import page_model
+from .desk_settings import load_settings, page_model
 from .engine_run import supported_years
 from .errors import DeskError
 from .events import append_event
 from .exchange_csv import accept_row, held_upload
 from .exchange_csv import review_items as exchange_review
 from .exchange_csv import show_comparison, staged_location
+from .extras_http import chrome as extras_chrome
+from .extras_http import dispatch as extras_dispatch
 from .filing import save_threshold
 from .futures import save_toggle
 from .glossary import GLOSSARY
@@ -61,8 +63,10 @@ from .identity import LOOPBACK, actor_for, trusted_tailscale_user
 from .import_inspect import find_problem, load_problems
 from .koinly_check import store_uploads
 from .koinly_reconcile import save_tolerance
-from .losses import for_year, save_claim, save_opening, schedule
+from .koinly_reports import mirror_data, switch_report, switch_sa108
+from .losses import for_year
 from .matching import apply_auto_matches, decide, match_view, save_settings
+from .nav import HIDEABLE
 from .pack import pack_context, pack_lines, render_pdf
 from .planning import hypothetical, plan_view
 from .portfolio_http import dispatch as portfolio_dispatch
@@ -408,6 +412,8 @@ def _handler_for(  # pylint: disable=too-many-statements
                 reports_dispatch(self, desk, method, path)
             elif portfolio_dispatch(self, desk, method, path):
                 return True
+            elif extras_dispatch(self, desk, method, path):
+                return True
             elif problem and method == "GET":
                 self._import_problem(problem.group(1))
             else:
@@ -609,14 +615,27 @@ def _handler_for(  # pylint: disable=too-many-statements
 
         def _health(self, query: Mapping[str, List[str]]) -> None:
             year = _year(_field(query, "tax_year"))
-            self._page(
-                "health.html",
-                "Health",
+
+            def render(found: Any) -> None:
+                self._page(
+                    "health.html",
+                    "Health",
+                    section="health",
+                    health=found,
+                    years=supported_years(),
+                    tax_year=year,
+                    accountant_review=accountant_review_items(year),
+                )
+
+            calc_jobs.serve(
+                self,
+                desk,
+                "health",
+                year,
+                lambda: desk.health(year),
+                render,
+                title="Data health",
                 section="health",
-                health=desk.health(year),
-                years=supported_years(),
-                tax_year=year,
-                accountant_review=accountant_review_items(year),
             )
 
         def _review(self, query: Mapping[str, List[str]]) -> None:
@@ -674,22 +693,28 @@ def _handler_for(  # pylint: disable=too-many-statements
             )
             health_total = desk.health_count(year) if report else 0
             ready = bool(report and report.get("integrity_ok") and health_total == 0)
+            sa108 = (
+                sa108_view(
+                    report,
+                    year,
+                    for_year(desk, year),
+                    rows=desk.all_rows(),
+                    claim_codes=claim_codes(desk.root),
+                    root=desk.root,
+                )
+                if report
+                else None
+            )
+            mirror = mirror_data(desk.root, year) if report else None
+            if report and mirror is not None:
+                report = switch_report(report, mirror)
+                switch_sa108(sa108, mirror)
             self._page(
                 "report.html",
                 "Tax reports",
                 section="report",
                 report=report,
-                sa108=(
-                    sa108_view(
-                        report,
-                        year,
-                        for_year(desk, year),
-                        rows=desk.all_rows(),
-                        claim_codes=claim_codes(desk.root),
-                    )
-                    if report
-                    else None
-                ),
+                sa108=sa108,
                 years=supported_years(),
                 tax_year=year,
                 year_label=label,
@@ -708,23 +733,43 @@ def _handler_for(  # pylint: disable=too-many-statements
 
         def _pack(self, query: Mapping[str, List[str]], pdf: bool) -> None:
             year = _year(_field(query, "tax_year"))
+            if not pdf:
+                calc_jobs.serve(
+                    self,
+                    desk,
+                    "pack",
+                    year,
+                    lambda: pack_context(desk, year),
+                    lambda found: self._page("pack.html", "Report pack", section="report", **found),
+                    title="Report pack",
+                    section="report",
+                )
+                return
             context = pack_context(desk, year)
-            if pdf:
-                body = render_pdf(pack_lines(context))
-                if body is not None:
-                    self._send(200, body, "application/pdf", f"bittytax-{year}-pack.pdf")
-                    return
+            body = render_pdf(pack_lines(context))
+            if body is not None:
+                self._send(200, body, "application/pdf", f"bittytax-{year}-pack.pdf")
+                return
             self._page("pack.html", "Report pack", section="report", **context)
 
         def _koinly(self, query: Mapping[str, List[str]]) -> None:
             year = _year(_field(query, "tax_year"))
-            self._page(
-                "koinly.html",
-                "Koinly",
+            calc_jobs.serve(
+                self,
+                desk,
+                "koinly",
+                year,
+                lambda: koinly_page(desk, year),
+                lambda found: self._page(
+                    "koinly.html",
+                    "Koinly",
+                    section="koinly",
+                    years=supported_years(),
+                    tax_year=year,
+                    **found,
+                ),
+                title="Koinly check",
                 section="koinly",
-                years=supported_years(),
-                tax_year=year,
-                **koinly_page(desk, year),
             )
 
         def _koinly_post(self) -> None:
@@ -974,37 +1019,10 @@ def _handler_for(  # pylint: disable=too-many-statements
             self._redirect("/audit")
 
         def _losses(self, query: Mapping[str, List[str]]) -> None:
-            from .losses import load_opening  # pylint: disable=import-outside-toplevel
-
-            self._page(
-                "losses.html",
-                "Losses",
-                section="losses",
-                view={"rows": schedule(desk), "opening": load_opening(desk.root)},
-                error=_field(query, "error"),
-            )
+            losses_http.show(self, desk, query)
 
         def _losses_save(self) -> None:
-            form = self._req.form
-            who = self._actor()
-            try:
-                if form.get("claim_year"):
-                    save_claim(desk.root, form.get("claim_year", ""), form.get("claim_status", ""))
-                    record(desk.root, who, "Saved a loss claim status.", "override")
-                else:
-                    save_opening(desk.root, form.get("year", ""), form.get("amount", ""))
-                    record(desk.root, who, "Saved opening losses.", "override")
-            except DeskError as exc:
-                self._redirect("/losses?error=" + quote(str(exc)))
-                return
-            append_event(
-                desk.root,
-                "losses",
-                who,
-                "Loss figures were saved.",
-                {"year": form.get("claim_year") or form.get("year", "")},
-            )
-            self._redirect("/losses")
+            losses_http.save(self, desk)
 
         def _defi(self, query: Mapping[str, List[str]]) -> None:
             year = _year(_field(query, "tax_year"))
@@ -1155,8 +1173,10 @@ def _handler_for(  # pylint: disable=too-many-statements
             context.setdefault("accountant_review", [])
             context.setdefault("glossary", GLOSSARY)
             context.setdefault("years", supported_years())
+            context.setdefault("hideable_pages", HIDEABLE)
             if "tax_year" not in context:
                 context["tax_year"] = tax_year_containing(date.today())
+            extras_chrome(desk, context, load_settings(desk.root).get("hidden_pages") or [])
             context["initials"] = initials(context["actor"] if context.get("signed_in") else "")
             context["year_action"] = _year_action(urlparse(self.path).path)
             context["year_keep"] = _year_keep(parse_qs(urlparse(self.path).query))
@@ -1244,6 +1264,7 @@ def _year_action(path: str) -> str:
         "/reports/ledgers",
         "/reports/compare",
         "/reports/complete",
+        "/reports/bridge",
         "/harvest",
         "/nfts",
         "/enquiry",

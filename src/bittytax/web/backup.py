@@ -4,15 +4,17 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import hmac
 import io
 import json
 import os
+import sys
 import tarfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional, Sequence
 
 from .errors import DeskError
 from .events import append_event
@@ -215,3 +217,30 @@ def _archive(root: Path, name: str) -> Path:
 
 def _write_json(path: Path, payload: Dict[str, int]) -> None:
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Local backup: ``now``, ``list`` or ``restore NAME``. Nothing leaves this computer."""
+    parser = argparse.ArgumentParser(prog="python -m bittytax.web.backup")
+    parser.add_argument("action", choices=("now", "list", "restore"))
+    parser.add_argument("name", nargs="?", default="")
+    parser.add_argument("--data-dir", default=str(Path.home() / ".uk-crypto-tax-desk"))
+    parser.add_argument("--reason", default="command line")
+    args = parser.parse_args(argv)
+    root = Path(args.data_dir).expanduser()
+    if args.action == "now":
+        print(backup_now(root, args.reason, "command line").name)
+    elif args.action == "list":
+        for row in list_backups(root):
+            print(f"{row['name']}\t{row['bytes']} bytes")
+    else:
+        if not args.name:
+            parser.error("restore needs the backup name, as shown by list")
+        kept = backup_now(root, "before restore", "command line")
+        restore_backup(root, args.name, "command line")
+        print(f"Restored {args.name}. The state before it is kept as {kept.name}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

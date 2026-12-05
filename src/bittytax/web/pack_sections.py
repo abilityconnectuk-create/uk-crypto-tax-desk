@@ -58,6 +58,17 @@ def extra_files(desk: Any, tax_year: int, context: Mapping[str, Any]) -> Dict[st
     }
 
 
+def cover_text(
+    sa108: Optional[Mapping[str, Any]],
+    report: Mapping[str, Any],
+    losses: Mapping[str, str],
+    tax_year: int,
+    desk: Any,
+) -> str:
+    """The SA108 cover for the given boxes and summary."""
+    return _cover(sa108, report, losses, tax_year, desk)
+
+
 def method_statement(tax_year: int) -> str:
     """Valuation, pooling, each DeFi rule, and the futures treatment."""
     rules = load_rules(tax_year) or {}

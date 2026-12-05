@@ -10,10 +10,22 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..config import config
+from .bridge import koinly_matching_tiles
 from .errors import DeskError
 from .filing import readiness
-from .report_files import bundle_figures, catalogue, gains_by_month, load_bundle
+from .koinly_reports import LABEL
+from .koinly_reports import figures as mirror_figures
+from .koinly_reports import mirror_data
+from .report_files import (
+    bundle_figures,
+    catalogue,
+    gains_by_month,
+    load_bundle,
+    tile_costs,
+    tile_gifts,
+)
 from .report_io import BANNER, pence, read_json, unconfirmed_lines, write_json
+from .tax_year_view import apply_koinly_matching, tax_year_layout
 from .taxyear import tax_year_containing
 
 FIRST_ENDING_YEAR = 2020
@@ -86,13 +98,16 @@ def page_model(
     year = int(period["year"])
     bundle = load_bundle(desk, start, end, year)
     figures = bundle_figures(bundle)
+    mirror = mirror_data(desk.root, year) if period["kind"] == "tax" else None
+    if mirror is not None:
+        figures = mirror_figures(mirror)
     months = gains_by_month(bundle)
     shots = snapshots(desk.root)
     latest = _latest(shots, period)
     status = "Done" if _same_figures(latest, figures) else "In progress"
     lines = unconfirmed_lines(year)
     checklist = readiness(desk, year, when)
-    return {
+    model = {
         "period": {
             "kind": period["kind"],
             "year": year,
@@ -108,7 +123,13 @@ def page_model(
         ),
         "checklist": checklist,
         "figures": figures,
-        "months": [{"label": _month_label(key), "gain": pence(amount)} for key, amount in months],
+        "basis": LABEL if mirror is not None else "",
+        "tile_costs": tile_costs(bundle),
+        "tile_gifts": tile_gifts(bundle),
+        "months": [
+            {"key": key, "label": _month_label(key), "gain": pence(amount)}
+            for key, amount in months
+        ],
         "chart": month_chart(months),
         "snapshots": list(reversed(shots)),
         "deadline": filing_deadline(year),
@@ -118,9 +139,23 @@ def page_model(
         "transactions_href": _transactions_href(period),
         "notes": {
             "other_gains": "Futures, derivatives and miscellaneous income. Not capital gains.",
-            "gifts": "Lost and stolen tokens are listed and are not disposals.",
+            "gifts": (
+                "Gifts you sent, charity donations and lost or stolen assets only. Gifts received"
+                " are acquisitions and are not counted."
+            ),
+            "costs": (
+                "Fees and allowable expenses only: transaction and network fees on disposals and"
+                " transfers, income expenses, and futures trading and funding fees. The cost of"
+                " the tokens you sold is not included; it is shown under capital gains."
+            ),
         },
     }
+    layout = tax_year_layout(model, len(bundle.get("rows") or []))
+    matching = koinly_matching_tiles(desk.root, year) if period["kind"] == "tax" else None
+    if matching is not None:
+        apply_koinly_matching(layout, matching)
+    model["layout"] = layout
+    return model
 
 
 def mark_done(

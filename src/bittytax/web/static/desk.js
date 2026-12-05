@@ -13,9 +13,6 @@
     if (set === "dark" || set === "light") {
       return set;
     }
-    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      return "dark";
-    }
     return "light";
   }
 
@@ -345,4 +342,45 @@
       search.addEventListener("input", apply);
     }
   }
+})();
+
+(function () {
+  // Remember the chosen tax year across pages, and the larger-text choice.
+  var root = document.documentElement;
+  if (localStorage.getItem("ukctd-text") === "large") {
+    root.classList.add("text-large");
+  }
+
+  function storedYear() {
+    var year = localStorage.getItem("ukctd-year") || "";
+    return /^\d{4}$/.test(year) ? year : "";
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var params = new URLSearchParams(window.location.search);
+    var year = params.get("tax_year") || "";
+    if (/^\d{4}$/.test(year)) {
+      localStorage.setItem("ukctd-year", year);
+    }
+    var keep = storedYear();
+    if (keep) {
+      document.querySelectorAll(".sidebar a[href^='/'], .ty-links a[href^='/']").forEach(function (link) {
+        var href = link.getAttribute("href");
+        if (href.indexOf("tax_year=") !== -1 || href.indexOf("/static/") === 0) {
+          return;
+        }
+        link.setAttribute("href", href + (href.indexOf("?") === -1 ? "?" : "&") + "tax_year=" + keep);
+      });
+    }
+
+    var textBtn = document.querySelector(".text-btn");
+    if (textBtn) {
+      textBtn.setAttribute("aria-pressed", root.classList.contains("text-large") ? "true" : "false");
+      textBtn.addEventListener("click", function () {
+        var on = root.classList.toggle("text-large");
+        localStorage.setItem("ukctd-text", on ? "large" : "normal");
+        textBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+  });
 })();
